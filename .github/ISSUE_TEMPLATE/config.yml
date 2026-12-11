@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Documentation
+    url: https://rusmanplatd.github.io/goravel-wayfinder/
+    about: Read the package guides, CLI flags, type mappings, and Vite plugin documentation.
   - name: GitHub Discussions
     url: https://github.com/rusmanplatd/goravel-wayfinder/discussions
     about: Ask questions, share ideas, and discuss usage with the community.
