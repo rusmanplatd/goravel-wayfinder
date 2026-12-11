@@ -59,6 +59,18 @@
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      /* Xcode Light syntax palette */
+      --hl-keyword: #9b2393;
+      --hl-string: #c41a16;
+      --hl-comment: #6c7986;
+      --hl-number: #1c00cf;
+      --hl-type: #0b4f79;
+      --hl-function: #326d74;
+      --hl-property: #643820;
+      --hl-tag: #0b4f79;
+      --hl-attr: #836c28;
+      --hl-meta: #643820;
+      --hl-punctuation: #6e6e73;
     }
 
     [data-theme="dark"] {
@@ -88,6 +100,18 @@
       --hero-bg: linear-gradient(180deg, #1c1c1e 0%, #141416 100%);
       --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
       --shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.45);
+      /* Xcode Dark syntax palette */
+      --hl-keyword: #fc5fa3;
+      --hl-string: #fc6a5d;
+      --hl-comment: #7f8c98;
+      --hl-number: #d0bf69;
+      --hl-type: #5dd8ff;
+      --hl-function: #67b7a4;
+      --hl-property: #a167e6;
+      --hl-tag: #5dd8ff;
+      --hl-attr: #d0bf69;
+      --hl-meta: #fd8f3f;
+      --hl-punctuation: #a1a1a6;
     }
 
     * { box-sizing: border-box; }
@@ -415,6 +439,47 @@
       color: inherit;
       font-size: inherit;
     }
+    pre code.hljs {
+      display: block;
+      background: transparent;
+      padding: 0;
+      color: var(--code-text);
+    }
+
+    /* Syntax Highlighting (Xcode Light / Dark) */
+    .hljs-comment,
+    .hljs-quote { color: var(--hl-comment); font-style: italic; }
+    .hljs-keyword,
+    .hljs-selector-tag,
+    .hljs-subst { color: var(--hl-keyword); font-weight: 500; }
+    .hljs-string,
+    .hljs-doctag,
+    .hljs-regexp,
+    .hljs-template-tag { color: var(--hl-string); }
+    .hljs-number,
+    .hljs-literal,
+    .hljs-symbol,
+    .hljs-bullet { color: var(--hl-number); }
+    .hljs-type,
+    .hljs-built_in,
+    .hljs-class .hljs-title,
+    .hljs-title.class_,
+    .hljs-title.class_.inherited__ { color: var(--hl-type); }
+    .hljs-title.function_,
+    .hljs-function .hljs-title,
+    .hljs-section { color: var(--hl-function); }
+    .hljs-attr,
+    .hljs-attribute,
+    .hljs-property { color: var(--hl-property); }
+    .hljs-tag,
+    .hljs-name { color: var(--hl-tag); }
+    .hljs-tag .hljs-attr { color: var(--hl-attr); }
+    .hljs-meta,
+    .hljs-meta .hljs-keyword { color: var(--hl-meta); }
+    .hljs-punctuation,
+    .hljs-operator { color: var(--hl-punctuation); }
+    .hljs-params,
+    .hljs-variable { color: var(--code-text); }
     .copy-btn {
       position: absolute;
       top: 10px;
@@ -693,7 +758,7 @@
         <p>Install the package in your Goravel project using Artisan's package installer:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>go run . artisan package:install github.com/rusmanplatd/goravel-wayfinder</code></pre>
+          <pre><code class="language-bash">go run . artisan package:install github.com/rusmanplatd/goravel-wayfinder</code></pre>
         </div>
         <p>This automatically registers <code>&amp;wayfinder.ServiceProvider{}</code> in <code>bootstrap/providers.go</code> and publishes <code>config/wayfinder.go</code>.</p>
 
@@ -701,13 +766,13 @@
         <p>If you prefer manual installation, fetch the module and register the service provider:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>go get github.com/rusmanplatd/goravel-wayfinder
+          <pre><code class="language-bash">go get github.com/rusmanplatd/goravel-wayfinder
 go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfinder</code></pre>
         </div>
         <p>Ensure <code>tsconfig.json</code> maps <code>@/*</code> to your output path (default <code>resources/js/*</code>) for clean imports:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>{
+          <pre><code class="language-json">{
   "compilerOptions": {
     "paths": {
       "@/*": ["./resources/js/*"]
@@ -722,7 +787,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
         <p>Run the <code>wayfinder:generate</code> Artisan command whenever your routes, controllers, or Go types change:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>go run . artisan wayfinder:generate</code></pre>
+          <pre><code class="language-bash">go run . artisan wayfinder:generate</code></pre>
         </div>
 
         <h3>CLI Options</h3>
@@ -746,7 +811,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
         <p>Wayfinder only cleans and manages its four subdirectories (<code>wayfinder/</code>, <code>actions/</code>, <code>routes/</code>, and <code>types/</code>), leaving the rest of <code>resources/js</code> untouched:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>resources/js/
+          <pre><code class="language-plaintext">resources/js/
 ├── wayfinder/
 │   ├── index.ts          # Core types, query serializer &amp; URL default helpers
 │   └── http.ts           # Fetch-based HTTP client runtime &amp; HttpError
@@ -774,7 +839,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
         <p>Controller methods and package-level route handlers are mirrored under <code>actions/</code> matching their Go package path (with your Go module prefix stripped automatically from <code>go.mod</code>). Closure/anonymous handlers are skipped.</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import PostController, { show, store, update } from '@/actions/app/http/controllers/PostController';
+          <pre><code class="language-typescript">import PostController, { show, store, update } from '@/actions/app/http/controllers/PostController';
 
 // Default RouteDefinition object ({ url, method })
 show(1);
@@ -807,7 +872,7 @@ PostController.store();
         <p>Routes registered with <code>.Name("...")</code> are generated under <code>routes/</code>. Dot-separated segments become nested directories with barrel <code>index.ts</code> files:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>// Goravel route: facades.Route().Get("/posts/{id}", postCtrl.Show).Name("posts.show")
+          <pre><code class="language-typescript">// Goravel route: facades.Route().Get("/posts/{id}", postCtrl.Show).Name("posts.show")
 import { show } from '@/routes/posts';
 import posts from '@/routes/posts';
 
@@ -834,7 +899,7 @@ posts.show.url(42);
         <h3>Flexible Argument Styles</h3>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>// Single-parameter routes accept a primitive, object, or tuple:
+          <pre><code class="language-typescript">// Single-parameter routes accept a primitive, object, or tuple:
 show(1);
 show({ id: 1 });
 show([1]);
@@ -848,7 +913,7 @@ commentShow([10, 3]);</code></pre>
         <p>Use <code>setUrlDefaults</code> or <code>addUrlDefault</code> from <code>@/wayfinder</code> to pre-fill common route parameters such as locale or tenant subdomain:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { setUrlDefaults, addUrlDefault } from '@/wayfinder';
+          <pre><code class="language-typescript">import { setUrlDefaults, addUrlDefault } from '@/wayfinder';
 
 setUrlDefaults({ locale: 'en' });
 addUrlDefault('account', 'acme');</code></pre>
@@ -860,7 +925,7 @@ addUrlDefault('account', 'acme');</code></pre>
         <p>Every generated action and route accepts an optional <code>RouteQueryOptions</code> argument supporting <code>query</code> (fresh query string) and <code>mergeQuery</code> (merges with <code>window.location.search</code> in the browser):</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { index } from '@/actions/app/http/controllers/PostController';
+          <pre><code class="language-typescript">import { index } from '@/actions/app/http/controllers/PostController';
 
 // Build a query string (arrays -> tags[], nested objects -> filter[status], booleans -> 1/0)
 index.url({
@@ -888,7 +953,7 @@ index.url({
         <p>Generated functions return <code>{ url, method }</code> matching Inertia's visit and form signatures out of the box:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { Link, router, useForm } from '@inertiajs/react';
+          <pre><code class="language-typescript">import { Link, router, useForm } from '@inertiajs/react';
 import { show, store, update } from '@/actions/app/http/controllers/PostController';
 
 // Inertia Link
@@ -907,7 +972,7 @@ form.submit(update(post.id));</code></pre>
         <p>Enable <code>--with-form</code> (or <code>"with_form": true</code> in <code>config/wayfinder.go</code> / <code>formVariants: true</code> in Vite) to generate <code>.form</code> helpers returning <code>{ action, method }</code> for native HTML <code>&lt;form&gt;</code> elements. Non-GET/POST verbs automatically spoof via <code>?_method=...</code>:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { update, destroy } from '@/actions/app/http/controllers/PostController';
+          <pre><code class="language-typescript">import { update, destroy } from '@/actions/app/http/controllers/PostController';
 
 &lt;form {...update.form(1)}&gt;
   {/* action="/posts/1?_method=PUT" method="post" */}
@@ -930,7 +995,7 @@ form.submit(update(post.id));</code></pre>
         <h3>Standalone Client &amp; Global Configuration</h3>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { http, configureHttpClient, createHttpClient } from '@/wayfinder';
+          <pre><code class="language-typescript">import { http, configureHttpClient, createHttpClient } from '@/wayfinder';
 import { show, store } from '@/actions/app/http/controllers/PostController';
 import type { Post } from '@/types/app/models';
 
@@ -963,7 +1028,7 @@ const externalApi = createHttpClient({
         <p>Non-2xx responses throw a typed <code>HttpError</code> containing <code>status</code>, <code>statusText</code>, <code>data</code>, <code>headers</code>, and <code>response</code>. For <code>422 Unprocessable Entity</code> responses, <code>validationErrors</code> automatically normalizes both Laravel-style (<code>{ errors: { field: ["msg"] } }</code>) and Goravel <code>validator.Errors().All()</code>-style (<code>{ errors: { field: { rule: "msg" } } }</code>) payloads into <code>Record&lt;string, string[]&gt;</code>:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { http, isHttpError } from '@/wayfinder';
+          <pre><code class="language-typescript">import { http, isHttpError } from '@/wayfinder';
 import { store } from '@/actions/app/http/controllers/PostController';
 
 try {
@@ -980,7 +1045,7 @@ try {
         <p>Enable <code>--with-http</code> (or <code>"with_http": true</code> in <code>config/wayfinder.go</code> / <code>httpClient: true</code> in Vite) to attach <code>.fetch</code> and per-verb <code>.fetch.&lt;method&gt;</code> helpers directly to generated actions and named routes. When <code>types/</code> generation is enabled, Wayfinder inspects your Go controller methods (<code>ValidateRequest</code>, <code>Bind</code>, <code>Json</code>, etc.) and automatically wires the generated request and response types into both <code>RouteDefinition</code> and <code>.fetch()</code>:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { show, store, update, deleteMethod } from '@/actions/app/http/controllers/PostController';
+          <pre><code class="language-typescript">import { show, store, update, deleteMethod } from '@/actions/app/http/controllers/PostController';
 
 // Request body and response types are inferred automatically from your Go controller!
 const post = await show.fetch(1, { query: { include: 'author' } });
@@ -1018,7 +1083,7 @@ await show.fetch&lt;CustomPost&gt;(1, { client: externalApi });</code></pre>
 
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>// app/models/post.go
+          <pre><code class="language-go">// app/models/post.go
 package models
 
 import "github.com/goravel/framework/database/orm"
@@ -1044,7 +1109,7 @@ type Post struct {
         <p>Generates <code>resources/js/types/app/models/index.ts</code>:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>export interface Post {
+          <pre><code class="language-typescript">export interface Post {
     id: number
     created_at?: string
     updated_at?: string
@@ -1099,7 +1164,7 @@ export type PostStatus = 'draft' | 'published'</code></pre>
 
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import { defineConfig } from 'vite';
+          <pre><code class="language-typescript">import { defineConfig } from 'vite';
 import { wayfinder } from '@goravel/vite-plugin-wayfinder';
 
 export default defineConfig({
@@ -1163,7 +1228,7 @@ export default defineConfig({
         <p>You can also trigger generation directly from Go code via the Wayfinder facade:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
-          <pre><code>import (
+          <pre><code class="language-go">import (
     "github.com/rusmanplatd/goravel-wayfinder/contracts"
     "github.com/rusmanplatd/goravel-wayfinder/facades"
 )
@@ -1289,5 +1354,6 @@ result, err := facades.Wayfinder().Generate(contracts.GenerateOptions{
     );
     sections.forEach((sec) => observer.observe(sec));
   </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js" defer onload="window.hljs && hljs.highlightAll()"></script>
 </body>
 </html>
