@@ -20,7 +20,7 @@ func init() {
 		"skip_types": false,
 
 		// Generate HTML form variants (.form) with method spoofing.
-		"with_form": false,
+		"with_form": true,
 
 		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes.
 		"with_http": true,
