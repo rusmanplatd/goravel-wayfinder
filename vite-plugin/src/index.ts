@@ -39,6 +39,12 @@ export interface WayfinderOptions {
     formVariants?: boolean;
 
     /**
+     * Whether to generate fetch-based HTTP client helpers (`.fetch`).
+     * @default false
+     */
+    httpClient?: boolean;
+
+    /**
      * File glob patterns watched during Vite dev server mode.
      * @default ["routes/**\/*.go", "app/http/**\/*.go", "app/models/**\/*.go", "modules/**\/*.go"]
      */
@@ -97,6 +103,9 @@ export function buildCommandString(options: WayfinderOptions = {}): string {
     }
     if (options.formVariants === true) {
         flags.push('--with-form');
+    }
+    if (options.httpClient === true) {
+        flags.push('--with-http');
     }
 
     return flags.length > 0 ? `${base} ${flags.join(' ')}` : base;

@@ -64,7 +64,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 
 	assert.Equal(t, "wayfinder:generate", cmd.Signature())
 	assert.Equal(t, "wayfinder", cmd.Extend().Category)
-	assert.Len(t, cmd.Extend().Flags, 5)
+	assert.Len(t, cmd.Extend().Flags, 6)
 
 	ctx := &mockConsoleContext{
 		stringOpts: map[string]string{
@@ -74,6 +74,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 			"skip-actions": true,
 			"skip-types":   true,
 			"with-form":    true,
+			"with-http":    true,
 		},
 	}
 
@@ -87,5 +88,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 	assert.True(t, *wf.gotOpts.SkipTypes)
 	require.NotNil(t, wf.gotOpts.WithForm)
 	assert.True(t, *wf.gotOpts.WithForm)
+	require.NotNil(t, wf.gotOpts.WithHttp)
+	assert.True(t, *wf.gotOpts.WithHttp)
 	assert.Contains(t, ctx.successMsg, "5 actions, 8 named routes, and 12 types")
 }

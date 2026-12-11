@@ -31,6 +31,7 @@ func RenderModuleFile(
 	children []ChildImport,
 	defaultExportName string,
 	withForm bool,
+	withHttp bool,
 ) string {
 	var b strings.Builder
 	b.WriteString(generatedFileHeader)
@@ -41,6 +42,7 @@ func RenderModuleFile(
 	needValidateParams := false
 	needRouteDef := len(endpoints) > 0
 	needFormDef := withForm && len(endpoints) > 0
+	needHttp := withHttp && len(endpoints) > 0
 	needQueryOptions := len(endpoints) > 0
 
 	for _, ep := range endpoints {
@@ -66,6 +68,9 @@ func RenderModuleFile(
 		}
 		if needFormDef {
 			runtimeImports = append(runtimeImports, "type RouteFormDefinition")
+		}
+		if needHttp {
+			runtimeImports = append(runtimeImports, "http", "type EndpointFetchOptions")
 		}
 		if needApplyDefaults {
 			runtimeImports = append(runtimeImports, "applyUrlDefaults")
@@ -105,7 +110,7 @@ func RenderModuleFile(
 
 	for _, ep := range sortedEndpoints {
 		b.WriteString("\n")
-		b.WriteString(renderEndpoint(ep, withForm))
+		b.WriteString(renderEndpoint(ep, withForm, withHttp))
 	}
 
 	if len(activeChildren) > 0 {
@@ -150,7 +155,7 @@ func RenderModuleFile(
 	return b.String()
 }
 
-func renderEndpoint(ep EndpointSpec, withForm bool) string {
+func renderEndpoint(ep EndpointSpec, withForm, withHttp bool) string {
 	var b strings.Builder
 	r := ep.Route
 	name := ep.ExportName
@@ -208,6 +213,12 @@ func renderEndpoint(ep EndpointSpec, withForm bool) string {
 	if withForm {
 		b.WriteString("\n")
 		b.WriteString(renderFormVariants(name, r, argSig, argCall))
+	}
+
+	// Optional .fetch HTTP client variants.
+	if withHttp {
+		b.WriteString("\n")
+		b.WriteString(renderHttpVariants(name, r))
 	}
 
 	return b.String()
@@ -346,11 +357,46 @@ func htmlFormMethod(httpMethod string) string {
 	}
 }
 
-func buildArgsSignature(params []Parameter) string {
-	if len(params) == 0 {
-		return "options?: RouteQueryOptions"
+func renderHttpVariants(name string, r *Route) string {
+	var b strings.Builder
+	fetchArgSig := buildFetchArgsSignature(r.Parameters)
+	routeCallArgs := "{ query, mergeQuery }"
+	if len(r.Parameters) > 0 {
+		routeCallArgs = "args, { query, mergeQuery }"
 	}
 
+	// Main .fetch function using the route's default HTTP method.
+	b.WriteString(fmt.Sprintf(
+		"const %sFetch = <TResponse = unknown, TBody = unknown>(%s): Promise<TResponse> => {\n",
+		name, fetchArgSig,
+	))
+	b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
+	b.WriteString(fmt.Sprintf(
+		"    return (client ?? http).request<TResponse, TBody>(%s(%s), requestOptions)\n",
+		name, routeCallArgs,
+	))
+	b.WriteString("}\n")
+
+	// Per-verb fetch helpers (e.g. update.fetch.put, update.fetch.patch).
+	for _, m := range r.Methods {
+		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(
+			"%sFetch.%s = <TResponse = unknown, TBody = unknown>(%s): Promise<TResponse> => {\n",
+			name, m, fetchArgSig,
+		))
+		b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
+		b.WriteString(fmt.Sprintf(
+			"    return (client ?? http).request<TResponse, TBody>(%s.%s(%s), requestOptions)\n",
+			name, m, routeCallArgs,
+		))
+		b.WriteString("}\n")
+	}
+
+	b.WriteString(fmt.Sprintf("\n%s.fetch = %sFetch\n", name, name))
+	return b.String()
+}
+
+func buildArgsParamType(params []Parameter) (string, bool) {
 	var objFields []string
 	var tupleFields []string
 	allOptional := true
@@ -370,10 +416,31 @@ func buildArgsSignature(params []Parameter) string {
 		argType += " | string | number"
 	}
 
+	return argType, allOptional
+}
+
+func buildArgsSignature(params []Parameter) string {
+	if len(params) == 0 {
+		return "options?: RouteQueryOptions"
+	}
+
+	argType, allOptional := buildArgsParamType(params)
 	if allOptional {
 		return fmt.Sprintf("args?: %s, options?: RouteQueryOptions", argType)
 	}
 	return fmt.Sprintf("args: %s, options?: RouteQueryOptions", argType)
+}
+
+func buildFetchArgsSignature(params []Parameter) string {
+	if len(params) == 0 {
+		return "options?: EndpointFetchOptions<TBody>"
+	}
+
+	argType, allOptional := buildArgsParamType(params)
+	if allOptional {
+		return fmt.Sprintf("args?: %s, options?: EndpointFetchOptions<TBody>", argType)
+	}
+	return fmt.Sprintf("args: %s, options?: EndpointFetchOptions<TBody>", argType)
 }
 
 func buildArgsCall(params []Parameter) string {

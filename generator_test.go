@@ -108,10 +108,12 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 
 	wf := NewWayfinder(nil, &stubRouter{infos: sampleRoutes()})
 	withForm := true
+	withHttp := true
 
 	res, err := wf.Generate(contracts.GenerateOptions{
 		Path:         outDir,
 		WithForm:     &withForm,
+		WithHttp:     &withHttp,
 		ModulePrefix: "goravel",
 	})
 	require.NoError(t, err)
@@ -123,6 +125,7 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 
 	// Core files exist.
 	assert.FileExists(t, filepath.Join(outDir, "wayfinder", "index.ts"))
+	assert.FileExists(t, filepath.Join(outDir, "wayfinder", "http.ts"))
 	assert.FileExists(t, filepath.Join(outDir, "actions", "index.ts"))
 	assert.FileExists(t, filepath.Join(outDir, "actions", "app", "http", "controllers", "PostController.ts"))
 	assert.FileExists(t, filepath.Join(outDir, "actions", "app", "http", "controllers", "TagController.ts"))
@@ -132,7 +135,7 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 	assert.FileExists(t, filepath.Join(outDir, "routes", "tags", "index.ts"))
 	assert.FileExists(t, filepath.Join(outDir, "routes", "tenant", "index.ts"))
 
-	// Check reserved keyword escaping and form variants in PostController.ts.
+	// Check reserved keyword escaping, form variants, and HTTP fetch variants in PostController.ts.
 	postCtrlBytes, err := os.ReadFile(filepath.Join(outDir, "actions", "app", "http", "controllers", "PostController.ts"))
 	require.NoError(t, err)
 	postCtrl := string(postCtrlBytes)
@@ -140,6 +143,9 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 	assert.Contains(t, postCtrl, "update.form = updateForm")
 	assert.Contains(t, postCtrl, "_method: 'PUT'")
 	assert.Contains(t, postCtrl, "_method: 'PATCH'")
+	assert.Contains(t, postCtrl, "update.fetch = updateFetch")
+	assert.Contains(t, postCtrl, "updateFetch.patch =")
+	assert.Contains(t, postCtrl, "deleteMethod.fetch = deleteMethodFetch")
 
 	// Type-check generated TypeScript using tsc if installed in the environment.
 	if tscPath, err := exec.LookPath("tsc"); err == nil {
@@ -151,6 +157,7 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 			"--module", "ESNext",
 			"--moduleResolution", "bundler",
 			filepath.Join(outDir, "wayfinder", "index.ts"),
+			filepath.Join(outDir, "wayfinder", "http.ts"),
 			filepath.Join(outDir, "actions", "index.ts"),
 			filepath.Join(outDir, "routes", "index.ts"),
 		)
@@ -185,7 +192,13 @@ func TestWayfinderSkipFlags(t *testing.T) {
 	assert.Greater(t, res2.ActionsCount, 0)
 	assert.Equal(t, 0, res2.RoutesCount)
 	assert.FileExists(t, filepath.Join(outDir2, "actions", "index.ts"))
+	assert.FileExists(t, filepath.Join(outDir2, "wayfinder", "http.ts"))
 	assert.NoDirExists(t, filepath.Join(outDir2, "routes"))
+
+	// Without WithHttp, .fetch helpers are omitted from generated action files while wayfinder/http.ts still exists.
+	postCtrlBytes, err := os.ReadFile(filepath.Join(outDir2, "actions", "app", "http", "controllers", "PostController.ts"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(postCtrlBytes), ".fetch =")
 }
 
 func TestRenderDomainRoute(t *testing.T) {
@@ -206,6 +219,7 @@ func TestRenderDomainRoute(t *testing.T) {
 		nil,
 		"projects",
 		true,
+		false,
 	)
 
 	assert.Contains(t, out, "url: '//{tenant}.example.com/projects/{id}'")
@@ -229,14 +243,16 @@ func TestGeneratedTypeScriptRuntime(t *testing.T) {
 
 	wf := NewWayfinder(nil, &stubRouter{infos: sampleRoutes()})
 	withForm := true
+	withHttp := true
 	_, err = wf.Generate(contracts.GenerateOptions{
 		Path:         outDir,
 		WithForm:     &withForm,
+		WithHttp:     &withHttp,
 		ModulePrefix: "goravel",
 	})
 	require.NoError(t, err)
 
-	// Compile generated TS to ESM JS (NodeNext/bundler -> ES2022) and run runtime assertions.
+	// Compile generated TS to CommonJS JS and run runtime assertions.
 	compileCmd := exec.Command(
 		tscPath,
 		"--strict",
@@ -246,6 +262,7 @@ func TestGeneratedTypeScriptRuntime(t *testing.T) {
 		"--ignoreDeprecations", "6.0",
 		"--outDir", jsDir,
 		filepath.Join(outDir, "wayfinder", "index.ts"),
+		filepath.Join(outDir, "wayfinder", "http.ts"),
 		filepath.Join(outDir, "actions", "index.ts"),
 		filepath.Join(outDir, "routes", "index.ts"),
 	)
@@ -294,4 +311,152 @@ assert.deepEqual(PostController.show({}), { url: '/posts/100', method: 'get' });
 	runCmd.Dir = jsDir
 	runOut, err := runCmd.CombinedOutput()
 	require.NoError(t, err, "node runtime assertions failed:\n%s", string(runOut))
+
+	httpScript := `
+const assert = require('node:assert/strict');
+const PostController = require('./actions/app/http/controllers/PostController.js');
+const routes = require('./routes/index.js');
+const wf = require('./wayfinder/index.js');
+
+(async () => {
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init, headers: Object.fromEntries(new Headers(init.headers).entries()) });
+
+    if (url.includes('/slow')) {
+      return new Promise((_, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')));
+      });
+    }
+
+    if (url.includes('/posts/422-laravel')) {
+      return new Response(
+        JSON.stringify({ message: 'Validation failed', errors: { title: ['Title is required'] } }),
+        { status: 422, statusText: 'Unprocessable Entity', headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (url.includes('/posts/422-goravel')) {
+      return new Response(
+        JSON.stringify({ errors: { email: { required: 'email is required', email: 'invalid email' } } }),
+        { status: 422, statusText: 'Unprocessable Entity', headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (init.method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+
+    return new Response(
+      JSON.stringify({ ok: true, method: init.method, url, body: typeof init.body === 'string' ? init.body : (init.body instanceof FormData ? 'form-data' : null) }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  let onRequestCount = 0;
+  let onResponseCount = 0;
+  let onErrorStatus = null;
+
+  const client = wf.createHttpClient({
+    baseUrl: 'https://api.example.com',
+    headers: { 'X-App': 'wayfinder' },
+    csrf: { token: () => 'csrf-secret' },
+    fetch: mockFetch,
+    onRequest: (ctx) => {
+      onRequestCount++;
+      ctx.headers.set('Authorization', 'Bearer token-123');
+    },
+    onResponse: (res) => {
+      onResponseCount++;
+      return res;
+    },
+    onError: (err) => {
+      onErrorStatus = err.status;
+    },
+  });
+
+  // 1. Standalone client with RouteDefinition
+  const getRes = await client.request(PostController.show(42, { query: { page: 2 } }));
+  assert.equal(getRes.ok, true);
+  assert.equal(getRes.method, 'GET');
+  assert.equal(getRes.url, 'https://api.example.com/posts/42?page=2');
+  assert.equal(calls[0].headers['authorization'], 'Bearer token-123');
+  assert.equal(calls[0].headers['x-app'], 'wayfinder');
+  assert.equal(calls[0].headers['x-xsrf-token'], undefined); // GET should not attach CSRF
+
+  // 2. Per-endpoint .fetch() with JSON body and CSRF header
+  const postRes = await PostController.store.fetch({
+    client,
+    body: { title: 'Hello' },
+  });
+  assert.equal(postRes.method, 'POST');
+  assert.equal(postRes.body, '{"title":"Hello"}');
+  assert.equal(calls[1].headers['content-type'], 'application/json');
+  assert.equal(calls[1].headers['x-xsrf-token'], 'csrf-secret');
+
+  // 3. Per-verb .fetch.patch()
+  const patchRes = await PostController.update.fetch.patch(7, {
+    client,
+    body: { title: 'Patched' },
+  });
+  assert.equal(patchRes.method, 'PATCH');
+  assert.equal(patchRes.url, 'https://api.example.com/posts/7');
+
+  // 4. FormData passthrough without forcing application/json
+  const fd = new FormData();
+  fd.append('name', 'doc');
+  const fdRes = await PostController.store.fetch({ client, body: fd });
+  assert.equal(fdRes.body, 'form-data');
+  assert.equal(calls[3].headers['content-type'], undefined);
+
+  // 5. 204 No Content returns undefined
+  const delRes = await routes.posts.deleteMethod.fetch(9, { client });
+  assert.equal(delRes, undefined);
+
+  // 6. 422 Laravel-style validation errors
+  await assert.rejects(
+    () => client.request({ url: '/posts/422-laravel', method: 'post' }, { body: {} }),
+    (err) => {
+      assert.equal(wf.isHttpError(err), true);
+      assert.equal(err.status, 422);
+      assert.equal(err.isValidationError, true);
+      assert.equal(err.message, 'Validation failed');
+      assert.deepEqual(err.validationErrors, { title: ['Title is required'] });
+      return true;
+    }
+  );
+  assert.equal(onErrorStatus, 422);
+
+  // 7. 422 Goravel-style nested map validation errors
+  await assert.rejects(
+    () => client.request({ url: '/posts/422-goravel', method: 'post' }, { body: {} }),
+    (err) => {
+      assert.equal(wf.isHttpError(err), true);
+      assert.deepEqual(err.validationErrors, { email: ['email is required', 'invalid email'] });
+      return true;
+    }
+  );
+
+  // 8. Timeout aborts slow request
+  await assert.rejects(
+    () => client.request({ url: '/slow', method: 'get' }, { timeout: 25 }),
+    (err) => err && (err.name === 'TimeoutError' || /timed out/i.test(err.message))
+  );
+
+  // 9. Default global http client with configureHttpClient
+  wf.configureHttpClient({ baseUrl: 'https://global.example.com', fetch: mockFetch });
+  const globalRes = await PostController.show.fetch(5);
+  assert.equal(globalRes.url, 'https://global.example.com/posts/5');
+
+  assert.ok(onRequestCount >= 7);
+  assert.ok(onResponseCount >= 7);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	httpRunCmd := exec.Command(nodePath, "-e", httpScript)
+	httpRunCmd.Dir = jsDir
+	httpRunOut, err := httpRunCmd.CombinedOutput()
+	require.NoError(t, err, "node http client runtime assertions failed:\n%s", string(httpRunOut))
 }

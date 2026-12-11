@@ -8,6 +8,7 @@ type GenerateOptions struct {
 	SkipRoutes     *bool
 	SkipTypes      *bool
 	WithForm       *bool
+	WithHttp       *bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string

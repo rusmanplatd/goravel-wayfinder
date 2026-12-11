@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Goravel Wayfinder — Documentation</title>
-  <meta name="description" content="Type-safe TypeScript route helpers, controller actions, HTML form variants, Go model/request/response types, and Vite integration for Goravel." />
+  <meta name="description" content="Type-safe TypeScript route helpers, controller actions, fetch HTTP client, HTML form variants, Go model/request/response types, and Vite integration for Goravel." />
   <link rel="icon" type="image/svg+xml" href="assets/goravel.svg" />
   <style>
     :root {
@@ -432,6 +432,7 @@
           <li><a href="#parameters">Parameters &amp; URL Defaults</a></li>
           <li><a href="#query-parameters">Query Parameters</a></li>
           <li><a href="#inertia-forms">Inertia.js &amp; HTML Forms</a></li>
+          <li><a href="#http-client">HTTP Client (Fetch)</a></li>
         </ul>
       </div>
 
@@ -484,6 +485,10 @@
           <div class="card">
             <h4>Inertia.js &amp; HTML Forms</h4>
             <p>Returns <code>{ url, method }</code> compatible with Inertia <code>&lt;Link&gt;</code>, <code>router.visit()</code>, and <code>useForm().submit()</code>, plus optional <code>.form()</code> spoofing helpers.</p>
+          </div>
+          <div class="card">
+            <h4>Built-in Fetch HTTP Client</h4>
+            <p>Zero-dependency <code>fetch</code> client with JSON/FormData serialization, CSRF headers, timeouts, interceptors, typed <code>HttpError</code> (422 validation errors), and opt-in <code>.fetch()</code> helpers.</p>
           </div>
           <div class="card">
             <h4>Rich Query &amp; URL Defaults</h4>
@@ -545,6 +550,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
               <tr><td><code>--skip-routes</code></td><td>Skip generating named route files (<code>routes/</code>).</td></tr>
               <tr><td><code>--skip-types</code></td><td>Skip generating TypeScript types (<code>types/</code>) for models, requests, and responses.</td></tr>
               <tr><td><code>--with-form</code></td><td>Generate <code>.form</code> HTML form helper variants with automatic <code>_method</code> spoofing.</td></tr>
+              <tr><td><code>--with-http</code></td><td>Generate <code>.fetch</code> HTTP client helper variants on actions and named routes.</td></tr>
             </tbody>
           </table>
         </div>
@@ -555,7 +561,8 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
           <button class="copy-btn" data-copy>Copy</button>
           <pre><code>resources/js/
 ├── wayfinder/
-│   └── index.ts          # Core types, query serializer &amp; URL default helpers
+│   ├── index.ts          # Core types, query serializer &amp; URL default helpers
+│   └── http.ts           # Fetch-based HTTP client runtime &amp; HttpError
 ├── actions/
 │   ├── index.ts
 │   └── app/http/controllers/
@@ -729,6 +736,95 @@ form.submit(update(post.id));</code></pre>
         </div>
       </section>
 
+      <section id="http-client">
+        <h2>HTTP Client (Fetch)</h2>
+        <p>Wayfinder always generates a zero-dependency, <code>fetch</code>-based HTTP client in <code>wayfinder/http.ts</code> (re-exported from <code>@/wayfinder</code>). It executes any generated <code>RouteDefinition</code> directly with automatic JSON/<code>FormData</code> handling, CSRF cookie support, timeouts, interceptors, and typed errors.</p>
+
+        <h3>Standalone Client &amp; Global Configuration</h3>
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code>import { http, configureHttpClient, createHttpClient } from '@/wayfinder';
+import { show, store } from '@/actions/app/http/controllers/PostController';
+import type { Post } from '@/types/app/models';
+
+// Configure defaults once (e.g. in app bootstrap)
+configureHttpClient({
+  baseUrl: '/api',
+  timeout: 10_000,
+  onRequest: (ctx) =&gt; {
+    const token = localStorage.getItem('token');
+    if (token) ctx.headers.set('Authorization', `Bearer ${token}`);
+  },
+});
+
+// Execute any RouteDefinition directly
+const post = await http.request&lt;Post&gt;(show(1, { query: { include: 'author' } }));
+
+// Send JSON or FormData (Content-Type is set automatically for JSON and preserved for FormData)
+const created = await http.request&lt;Post&gt;(store(), {
+  body: { title: 'Hello Goravel' },
+});
+
+// Or create an isolated client instance (e.g. for a separate API)
+const externalApi = createHttpClient({
+  baseUrl: 'https://api.example.com',
+  csrf: false,
+});</code></pre>
+        </div>
+
+        <h3>Error Handling &amp; 422 Validation Errors</h3>
+        <p>Non-2xx responses throw a typed <code>HttpError</code> containing <code>status</code>, <code>statusText</code>, <code>data</code>, <code>headers</code>, and <code>response</code>. For <code>422 Unprocessable Entity</code> responses, <code>validationErrors</code> automatically normalizes both Laravel-style (<code>{ errors: { field: ["msg"] } }</code>) and Goravel <code>validator.Errors().All()</code>-style (<code>{ errors: { field: { rule: "msg" } } }</code>) payloads into <code>Record&lt;string, string[]&gt;</code>:</p>
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code>import { http, isHttpError } from '@/wayfinder';
+import { store } from '@/actions/app/http/controllers/PostController';
+
+try {
+  await http.request(store(), { body: { title: '' } });
+} catch (err) {
+  if (isHttpError(err) &amp;&amp; err.isValidationError) {
+    console.log(err.validationErrors);
+    // { title: ['The title field is required.'] }
+  }
+}</code></pre>
+        </div>
+
+        <h3>Per-Endpoint <code>.fetch()</code> Helpers (<code>--with-http</code>)</h3>
+        <p>Enable <code>--with-http</code> (or <code>"with_http": true</code> in <code>config/wayfinder.go</code> / <code>httpClient: true</code> in Vite) to attach <code>.fetch</code> and per-verb <code>.fetch.&lt;method&gt;</code> helpers directly to generated actions and named routes:</p>
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code>import { show, store, update, deleteMethod } from '@/actions/app/http/controllers/PostController';
+import type { Post } from '@/types/app/models';
+
+const post = await show.fetch&lt;Post&gt;(1, { query: { include: 'author' } });
+const created = await store.fetch&lt;Post&gt;({ body: { title: 'Hello' } });
+await update.fetch.patch(1, { body: { title: 'Updated' } });
+await deleteMethod.fetch(1); // 204 No Content -&gt; undefined
+
+// Override with a custom HttpClient instance per call
+await show.fetch&lt;Post&gt;(1, { client: externalApi });</code></pre>
+        </div>
+
+        <h3>Client &amp; Request Options</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Option</th><th>Default</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>baseUrl</code></td><td><code>undefined</code></td><td>Base URL prepended to relative routes (absolute and protocol-relative domain routes are left untouched).</td></tr>
+              <tr><td><code>headers</code></td><td><code>Accept: application/json</code></td><td>Default headers merged with per-request headers.</td></tr>
+              <tr><td><code>credentials</code></td><td><code>'same-origin'</code> (on <code>http</code>)</td><td>Fetch credentials mode (<code>'same-origin'</code>, <code>'include'</code>, <code>'omit'</code>).</td></tr>
+              <tr><td><code>csrf</code></td><td><code>true</code> (on <code>http</code>)</td><td>Automatically sets <code>X-XSRF-TOKEN</code> from the <code>XSRF-TOKEN</code> cookie on <code>POST</code>/<code>PUT</code>/<code>PATCH</code>/<code>DELETE</code>, or accepts <code>{ cookieName, headerName, token }</code>.</td></tr>
+              <tr><td><code>timeout</code></td><td><code>undefined</code></td><td>Request timeout in milliseconds (composed cleanly with caller <code>AbortSignal</code>).</td></tr>
+              <tr><td><code>responseType</code></td><td><code>'auto'</code></td><td>Response parser mode: <code>'auto'</code>, <code>'json'</code>, <code>'text'</code>, <code>'blob'</code>, <code>'arrayBuffer'</code>, or <code>'raw'</code> (or call <code>client.raw(...)</code>).</td></tr>
+              <tr><td><code>onRequest</code> / <code>onResponse</code> / <code>onError</code></td><td><code>[]</code></td><td>Lifecycle interceptors configurable via <code>createHttpClient</code>, <code>configureHttpClient</code>, or <code>client.onRequest(...)</code> (returns an unsubscribe function).</td></tr>
+              <tr><td><code>fetch</code></td><td><code>globalThis.fetch</code></td><td>Custom <code>fetch</code> implementation for SSR, middleware wrappers, or testing.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="types-generation">
         <h2>Go Models, Requests &amp; Enums</h2>
         <p>Unless <code>--skip-types</code> is set, Wayfinder parses your Go AST across configured <code>type_paths</code> (by default <code>app/models</code>, <code>app/http/requests</code>, <code>app/http/responses</code>, and <code>modules/*/{models,http/requests,http/responses}</code>) and writes TypeScript definitions under <code>types/</code>.</p>
@@ -824,6 +920,7 @@ export default defineConfig({
     wayfinder({
       path: 'resources/js',
       formVariants: true,
+      httpClient: true,
     }),
   ],
 });</code></pre>
@@ -842,6 +939,7 @@ export default defineConfig({
               <tr><td><code>routes</code></td><td><code>true</code></td><td>Set to <code>false</code> to pass <code>--skip-routes</code>.</td></tr>
               <tr><td><code>types</code></td><td><code>true</code></td><td>Set to <code>false</code> to pass <code>--skip-types</code>.</td></tr>
               <tr><td><code>formVariants</code></td><td><code>false</code></td><td>Set to <code>true</code> to pass <code>--with-form</code>.</td></tr>
+              <tr><td><code>httpClient</code></td><td><code>false</code></td><td>Set to <code>true</code> to pass <code>--with-http</code>.</td></tr>
               <tr><td><code>patterns</code></td><td><code>["routes/**/*.go", "app/http/**/*.go", "app/models/**/*.go", "modules/**/*.go"]</code></td><td>Glob patterns watched during <code>vite dev</code>.</td></tr>
               <tr><td><code>debounce</code></td><td><code>150</code></td><td>Debounce delay in milliseconds before regenerating on file change.</td></tr>
             </tbody>
@@ -863,6 +961,7 @@ export default defineConfig({
               <tr><td><code>wayfinder.skip_routes</code></td><td><code>false</code></td><td>Skip generating named route files under <code>routes/</code>.</td></tr>
               <tr><td><code>wayfinder.skip_types</code></td><td><code>false</code></td><td>Skip generating Go struct &amp; enum TypeScript definitions under <code>types/</code>.</td></tr>
               <tr><td><code>wayfinder.with_form</code></td><td><code>false</code></td><td>Generate <code>.form</code> HTML form helpers with method spoofing.</td></tr>
+              <tr><td><code>wayfinder.with_http</code></td><td><code>false</code></td><td>Generate <code>.fetch</code> HTTP client helpers on actions and named routes.</td></tr>
               <tr><td><code>wayfinder.type_paths</code></td><td><code>["app/models", "app/http/requests", "app/http/responses", "modules/*/models", "modules/*/http/requests", "modules/*/http/responses"]</code></td><td>Directories or <code>filepath.Glob</code> patterns scanned for exported Go structs and <code>const</code> enums.</td></tr>
               <tr><td><code>wayfinder.module_prefix</code></td><td><code>""</code> (auto from <code>go.mod</code>)</td><td>Go module path stripped from controller package paths and matched for cross-package type imports.</td></tr>
               <tr><td><code>wayfinder.ignore_prefixes</code></td><td><code>[]string{}</code></td><td>URI path prefixes excluded from route/action generation (e.g. <code>"/swagger"</code>, <code>"/_debug"</code>).</td></tr>
@@ -883,9 +982,11 @@ export default defineConfig({
 )
 
 withForm := true
+withHttp := true
 result, err := facades.Wayfinder().Generate(contracts.GenerateOptions{
     Path:           "resources/js",
     WithForm:       &amp;withForm,
+    WithHttp:       &amp;withHttp,
     IgnorePrefixes: []string{"/_debug", "/swagger"},
     IgnoreRoutes:   []string{"ignition.*"},
 })</code></pre>

@@ -22,6 +22,9 @@ func init() {
 		// Generate HTML form variants (.form) with method spoofing.
 		"with_form": false,
 
+		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes.
+		"with_http": true,
+
 		// Go source directories (or glob patterns) to scan for exported structs & enums.
 		"type_paths": []string{
 			"app/models",

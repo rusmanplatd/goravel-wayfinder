@@ -52,6 +52,10 @@ func (g *Generate) Extend() command.Extend {
 				Name:  "with-form",
 				Usage: "Generate HTML form helper variants (.form)",
 			},
+			&command.BoolFlag{
+				Name:  "with-http",
+				Usage: "Generate fetch-based HTTP client helpers (.fetch)",
+			},
 		},
 	}
 }
@@ -83,6 +87,10 @@ func (g *Generate) Handle(ctx console.Context) error {
 	if ctx.OptionBool("with-form") {
 		v := true
 		opts.WithForm = &v
+	}
+	if ctx.OptionBool("with-http") {
+		v := true
+		opts.WithHttp = &v
 	}
 
 	result, err := wf.Generate(opts)

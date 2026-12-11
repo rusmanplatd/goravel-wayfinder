@@ -17,6 +17,7 @@
 - **Zero-friction Inertia.js integration** (`<Link>`, `router.visit()`, `useForm().submit()`)
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
+- **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
 
@@ -47,13 +48,15 @@ go run . artisan wayfinder:generate
 | `--skip-routes` | Skip generating named route files (`routes/`) |
 | `--skip-types` | Skip generating TypeScript types (`types/`) for models, requests, and responses |
 | `--with-form` | Generate `.form` HTML form helper variants |
+| `--with-http` | Generate `.fetch` HTTP client helper variants |
 
 ### Generated Output Structure
 
 ```text
 resources/js/
 ├── wayfinder/
-│   └── index.ts          # Core types & runtime helpers
+│   ├── index.ts          # Core types & runtime helpers
+│   └── http.ts           # Fetch-based HTTP client runtime
 ├── actions/
 │   ├── index.ts
 │   └── app/http/controllers/
@@ -121,6 +124,55 @@ import { update } from '@/actions/app/http/controllers/PostController';
 </form>
 ```
 
+### HTTP Client (`fetch`)
+
+Wayfinder always generates a zero-dependency, `fetch`-based HTTP client in `wayfinder/http.ts` (re-exported from `wayfinder/index.ts`):
+
+```ts
+import { http, createHttpClient, configureHttpClient, isHttpError } from '@/wayfinder';
+import { show, store } from '@/actions/app/http/controllers/PostController';
+import type { Post } from '@/types/app/models';
+
+// Configure defaults once (e.g. in app bootstrap)
+configureHttpClient({
+    baseUrl: '/api',
+    timeout: 10_000,
+    onRequest: (ctx) => {
+        const token = localStorage.getItem('token');
+        if (token) ctx.headers.set('Authorization', `Bearer ${token}`);
+    },
+});
+
+// Execute any RouteDefinition directly
+const post = await http.request<Post>(show(1));
+
+// Handle typed HTTP & 422 validation errors
+try {
+    await http.request(store(), { body: { title: '' } });
+} catch (err) {
+    if (isHttpError(err) && err.isValidationError) {
+        console.log(err.validationErrors); // { title: ['The title field is required.'] }
+    }
+}
+
+// Or create an isolated client instance
+const api = createHttpClient({ baseUrl: 'https://api.example.com', csrf: false });
+const created = await api.request<Post>(store(), { body: { title: 'Hello' } });
+```
+
+### Per-Endpoint `.fetch()` Helpers (`--with-http`)
+
+Enable `--with-http` (or `"with_http": true` in `config/wayfinder.go`, or `httpClient: true` in the Vite plugin) to attach `.fetch` helpers directly to generated actions and routes:
+
+```ts
+import { show, store, update } from '@/actions/app/http/controllers/PostController';
+import type { Post } from '@/types/app/models';
+
+const post = await show.fetch<Post>(1, { query: { include: 'author' } });
+const created = await store.fetch<Post>({ body: { title: 'Hello' } });
+await update.fetch.patch(1, { body: { title: 'Updated' } });
+```
+
 ## Companion Vite Plugin
 
 The companion Vite plugin lives in `vite-plugin/` (`@goravel/vite-plugin-wayfinder`).
@@ -134,6 +186,7 @@ export default defineConfig({
         wayfinder({
             path: 'resources/js',
             formVariants: true,
+            httpClient: true,
             // command: 'go run . artisan wayfinder:generate',
             // patterns: ['routes/**/*.go', 'app/http/controllers/**/*.go'],
         }),

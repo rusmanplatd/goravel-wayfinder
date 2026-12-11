@@ -31,6 +31,7 @@ type resolvedOptions struct {
 	SkipRoutes     bool
 	SkipTypes      bool
 	WithForm       bool
+	WithHttp       bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string
@@ -81,17 +82,23 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 
 	var generatedFiles []string
 
-	// 1. Write runtime wayfinder/index.ts.
+	// 1. Write runtime wayfinder/index.ts and wayfinder/http.ts.
 	runtimePath := filepath.Join(wayfinderDir, "index.ts")
 	if err := writeFileWithDirs(runtimePath, wayfinderRuntimeTS); err != nil {
 		return nil, err
 	}
 	generatedFiles = append(generatedFiles, runtimePath)
 
+	httpRuntimePath := filepath.Join(wayfinderDir, "http.ts")
+	if err := writeFileWithDirs(httpRuntimePath, wayfinderHttpTS); err != nil {
+		return nil, err
+	}
+	generatedFiles = append(generatedFiles, httpRuntimePath)
+
 	// 2. Generate actions/.
 	actionsCount := 0
 	if !resolved.SkipActions {
-		files, count, err := generateActions(actionsDir, runtimePath, routes, resolved.WithForm)
+		files, count, err := generateActions(actionsDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +109,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	// 3. Generate routes/.
 	routesCount := 0
 	if !resolved.SkipRoutes {
-		files, count, err := generateNamedRoutes(routesDir, runtimePath, routes, resolved.WithForm)
+		files, count, err := generateNamedRoutes(routesDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
 		if err != nil {
 			return nil, err
 		}
@@ -145,6 +152,7 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		res.SkipRoutes = w.config.GetBool("wayfinder.skip_routes", false)
 		res.SkipTypes = w.config.GetBool("wayfinder.skip_types", false)
 		res.WithForm = w.config.GetBool("wayfinder.with_form", false)
+		res.WithHttp = w.config.GetBool("wayfinder.with_http", false)
 		res.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
 		if prefixes, ok := w.config.Get("wayfinder.ignore_prefixes").([]string); ok {
 			res.IgnorePrefixes = prefixes
@@ -172,6 +180,9 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		}
 		if opt.WithForm != nil {
 			res.WithForm = *opt.WithForm
+		}
+		if opt.WithHttp != nil {
+			res.WithHttp = *opt.WithHttp
 		}
 		if opt.ModulePrefix != "" {
 			res.ModulePrefix = opt.ModulePrefix
@@ -223,7 +234,7 @@ func (n *dirNode) child(segment string) *dirNode {
 	return c
 }
 
-func generateActions(actionsDir, runtimePath string, routes []*Route, withForm bool) ([]string, int, error) {
+func generateActions(actionsDir, runtimePath string, routes []*Route, withForm, withHttp bool) ([]string, int, error) {
 	root := newDirNode()
 	count := 0
 
@@ -261,14 +272,14 @@ func generateActions(actionsDir, runtimePath string, routes []*Route, withForm b
 		return nil, 0, nil
 	}
 
-	files, err := writeDirTree(actionsDir, runtimePath, root, withForm, true)
+	files, err := writeDirTree(actionsDir, runtimePath, root, withForm, withHttp, true)
 	if err != nil {
 		return nil, 0, err
 	}
 	return files, count, nil
 }
 
-func generateNamedRoutes(routesDir, runtimePath string, routes []*Route, withForm bool) ([]string, int, error) {
+func generateNamedRoutes(routesDir, runtimePath string, routes []*Route, withForm, withHttp bool) ([]string, int, error) {
 	root := newDirNode()
 	count := 0
 
@@ -313,14 +324,14 @@ func generateNamedRoutes(routesDir, runtimePath string, routes []*Route, withFor
 		return nil, 0, nil
 	}
 
-	files, err := writeDirTree(routesDir, runtimePath, root, withForm, false)
+	files, err := writeDirTree(routesDir, runtimePath, root, withForm, withHttp, false)
 	if err != nil {
 		return nil, 0, err
 	}
 	return files, count, nil
 }
 
-func writeDirTree(dirPath, runtimePath string, node *dirNode, withForm bool, isActions bool) ([]string, error) {
+func writeDirTree(dirPath, runtimePath string, node *dirNode, withForm, withHttp, isActions bool) ([]string, error) {
 	var files []string
 	var childImports []ChildImport
 
@@ -333,7 +344,7 @@ func writeDirTree(dirPath, runtimePath string, node *dirNode, withForm bool, isA
 
 	for _, ctrlName := range controllerNames {
 		ctrlFile := filepath.Join(dirPath, ctrlName+".ts")
-		content := RenderModuleFile(ctrlFile, runtimePath, node.controllers[ctrlName], nil, ctrlName, withForm)
+		content := RenderModuleFile(ctrlFile, runtimePath, node.controllers[ctrlName], nil, ctrlName, withForm, withHttp)
 		if err := writeFileWithDirs(ctrlFile, content); err != nil {
 			return nil, err
 		}
@@ -353,7 +364,7 @@ func writeDirTree(dirPath, runtimePath string, node *dirNode, withForm bool, isA
 
 	for _, childName := range childNames {
 		subDir := filepath.Join(dirPath, childName)
-		subFiles, err := writeDirTree(subDir, runtimePath, node.children[childName], withForm, isActions)
+		subFiles, err := writeDirTree(subDir, runtimePath, node.children[childName], withForm, withHttp, isActions)
 		if err != nil {
 			return nil, err
 		}
@@ -374,7 +385,7 @@ func writeDirTree(dirPath, runtimePath string, node *dirNode, withForm bool, isA
 	if len(node.endpoints) > 0 || len(childImports) > 0 {
 		indexFile := filepath.Join(dirPath, "index.ts")
 		defaultName := SanitizeIdentifier(filepath.Base(dirPath))
-		content := RenderModuleFile(indexFile, runtimePath, node.endpoints, childImports, defaultName, withForm)
+		content := RenderModuleFile(indexFile, runtimePath, node.endpoints, childImports, defaultName, withForm, withHttp)
 		if err := writeFileWithDirs(indexFile, content); err != nil {
 			return nil, err
 		}
