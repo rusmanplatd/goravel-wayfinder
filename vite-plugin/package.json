@@ -1,0 +1,36 @@
+{
+  "name": "@goravel/vite-plugin-wayfinder",
+  "version": "0.1.0",
+  "description": "Vite plugin for goravel-wayfinder that automatically generates TypeScript route and controller action helpers.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/index.test.mjs"
+  },
+  "keywords": [
+    "goravel",
+    "wayfinder",
+    "vite",
+    "vite-plugin",
+    "typescript",
+    "inertia"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "vite": ">=5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}

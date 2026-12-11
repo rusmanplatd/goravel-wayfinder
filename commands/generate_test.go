@@ -1,0 +1,87 @@
+package commands
+
+import (
+	"testing"
+
+	contractsconsole "github.com/goravel/framework/contracts/console"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+)
+
+type mockWayfinder struct {
+	gotOpts contracts.GenerateOptions
+	result  *contracts.GenerateResult
+	err     error
+}
+
+func (m *mockWayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.GenerateResult, error) {
+	if len(opts) > 0 {
+		m.gotOpts = opts[0]
+	}
+	return m.result, m.err
+}
+
+type mockConsoleContext struct {
+	contractsconsole.Context
+	stringOpts map[string]string
+	boolOpts   map[string]bool
+	successMsg string
+	errorMsg   string
+}
+
+func (m *mockConsoleContext) Option(key string) string {
+	return m.stringOpts[key]
+}
+
+func (m *mockConsoleContext) OptionBool(key string) bool {
+	return m.boolOpts[key]
+}
+
+func (m *mockConsoleContext) Success(msg string) {
+	m.successMsg = msg
+}
+
+func (m *mockConsoleContext) Error(msg string) {
+	m.errorMsg = msg
+}
+
+func TestGenerateCommandHandle(t *testing.T) {
+	wf := &mockWayfinder{
+		result: &contracts.GenerateResult{
+			OutputPath:     "resources/inertia",
+			ActionsCount:   5,
+			RoutesCount:    8,
+			GeneratedFiles: []string{"a.ts", "b.ts"},
+		},
+	}
+
+	cmd := NewGenerate(func() (contracts.Wayfinder, error) {
+		return wf, nil
+	})
+
+	assert.Equal(t, "wayfinder:generate", cmd.Signature())
+	assert.Equal(t, "wayfinder", cmd.Extend().Category)
+	assert.Len(t, cmd.Extend().Flags, 4)
+
+	ctx := &mockConsoleContext{
+		stringOpts: map[string]string{
+			"path": "resources/inertia",
+		},
+		boolOpts: map[string]bool{
+			"skip-actions": true,
+			"with-form":    true,
+		},
+	}
+
+	err := cmd.Handle(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "resources/inertia", wf.gotOpts.Path)
+	require.NotNil(t, wf.gotOpts.SkipActions)
+	assert.True(t, *wf.gotOpts.SkipActions)
+	assert.Nil(t, wf.gotOpts.SkipRoutes)
+	require.NotNil(t, wf.gotOpts.WithForm)
+	assert.True(t, *wf.gotOpts.WithForm)
+	assert.Contains(t, ctx.successMsg, "5 actions and 8 named routes")
+}

@@ -1,35 +1,45 @@
-package hello
+package wayfinder
 
 import (
+	"fmt"
+
 	"github.com/goravel/framework/contracts/console"
 	"github.com/goravel/framework/contracts/foundation"
 
-	"github.com/goravel/example-package/commands"
+	"github.com/rusmanplatd/goravel-wayfinder/commands"
+	"github.com/rusmanplatd/goravel-wayfinder/contracts"
 )
 
-const Binding = "hello"
+const Binding = "wayfinder"
 
 var App foundation.Application
 
-type ServiceProvider struct {
-}
+type ServiceProvider struct{}
 
 func (receiver *ServiceProvider) Register(app foundation.Application) {
 	App = app
 
 	app.Bind(Binding, func(app foundation.Application) (any, error) {
-		return NewHello(app.MakeConfig()), nil
+		return NewWayfinder(app.MakeConfig(), app.MakeRoute()), nil
 	})
 }
 
 func (receiver *ServiceProvider) Boot(app foundation.Application) {
-	// The config file will be published to the project's config directory when installing by setup/setup.go.
-	// You can also publish this config file manually: ./artisan vendor:publish --package=github.com/goravel/example-package
-	app.Publishes("github.com/goravel/example-package", map[string]string{
-		"setup/config/hello.go": app.ConfigPath("hello.go"),
+	app.Publishes("github.com/rusmanplatd/goravel-wayfinder", map[string]string{
+		"setup/config/wayfinder.go": app.ConfigPath("wayfinder.go"),
 	})
 
 	app.Commands([]console.Command{
-		commands.NewHello(),
+		commands.NewGenerate(func() (contracts.Wayfinder, error) {
+			instance, err := app.Make(Binding)
+			if err != nil {
+				return nil, err
+			}
+			wf, ok := instance.(contracts.Wayfinder)
+			if !ok {
+				return nil, fmt.Errorf("wayfinder binding does not implement contracts.Wayfinder")
+			}
+			return wf, nil
+		}),
 	})
 }
