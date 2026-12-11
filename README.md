@@ -7,6 +7,7 @@
 ## Features
 
 - **Type-safe controller actions & named routes** generated directly from `facades.Route().GetRoutes()`
+- **TypeScript types for Go models, HTTP requests, HTTP responses, and enums** scanned from your Go source (`app/models`, `app/http/requests`, `app/http/responses`, `modules/*/models`, etc.) with cross-package `import type` resolution and generic support
 - **Zero-friction Inertia.js integration** (`<Link>`, `router.visit()`, `useForm().submit()`)
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
@@ -38,6 +39,7 @@ go run . artisan wayfinder:generate
 | `--path=<dir>` | Override the base output directory (default: `resources/js`) |
 | `--skip-actions` | Skip generating controller action files (`actions/`) |
 | `--skip-routes` | Skip generating named route files (`routes/`) |
+| `--skip-types` | Skip generating TypeScript types (`types/`) for models, requests, and responses |
 | `--with-form` | Generate `.form` HTML form helper variants |
 
 ### Generated Output Structure
@@ -55,6 +57,13 @@ resources/js/
     ├── index.ts
     └── posts/
         └── index.ts
+└── types/
+    ├── index.ts
+    └── app/
+        ├── models/index.ts
+        └── http/
+            ├── requests/index.ts
+            └── responses/index.ts
 ```
 
 ## Frontend Usage

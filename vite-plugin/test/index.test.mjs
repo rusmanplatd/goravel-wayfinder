@@ -24,9 +24,10 @@ describe('buildCommandString', () => {
                 path: 'resources/inertia',
                 routes: false,
                 actions: false,
+                types: false,
                 formVariants: true,
             }),
-            'go run . artisan wayfinder:generate --path=resources/inertia --skip-routes --skip-actions --with-form',
+            'go run . artisan wayfinder:generate --path=resources/inertia --skip-routes --skip-actions --skip-types --with-form',
         );
     });
 

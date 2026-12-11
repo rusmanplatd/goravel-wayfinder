@@ -16,8 +16,21 @@ func init() {
 		// Skip generating named route files.
 		"skip_routes": false,
 
+		// Skip generating TypeScript types for models, HTTP requests, responses, etc.
+		"skip_types": false,
+
 		// Generate HTML form variants (.form) with method spoofing.
 		"with_form": false,
+
+		// Go source directories (or glob patterns) to scan for exported structs & enums.
+		"type_paths": []string{
+			"app/models",
+			"app/http/requests",
+			"app/http/responses",
+			"modules/*/models",
+			"modules/*/http/requests",
+			"modules/*/http/responses",
+		},
 
 		// Optional Go module prefix to strip from controller handler paths.
 		// Auto-detected from go.mod when empty.

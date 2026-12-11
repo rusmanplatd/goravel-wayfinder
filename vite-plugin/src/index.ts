@@ -27,6 +27,12 @@ export interface WayfinderOptions {
     actions?: boolean;
 
     /**
+     * Whether to generate TypeScript types for models, HTTP requests, and responses.
+     * @default true
+     */
+    types?: boolean;
+
+    /**
      * Whether to generate HTML form helper variants (`.form`).
      * @default false
      */
@@ -34,7 +40,7 @@ export interface WayfinderOptions {
 
     /**
      * File glob patterns watched during Vite dev server mode.
-     * @default ["routes/**\/*.go", "app/http/controllers/**\/*.go"]
+     * @default ["routes/**\/*.go", "app/http/**\/*.go", "app/models/**\/*.go", "modules/**\/*.go"]
      */
     patterns?: string[];
 
@@ -62,7 +68,12 @@ export interface VitePluginLike {
 }
 
 const DEFAULT_COMMAND = 'go run . artisan wayfinder:generate';
-const DEFAULT_PATTERNS = ['routes/**/*.go', 'app/http/controllers/**/*.go'];
+const DEFAULT_PATTERNS = [
+    'routes/**/*.go',
+    'app/http/**/*.go',
+    'app/models/**/*.go',
+    'modules/**/*.go',
+];
 const DEFAULT_DEBOUNCE_MS = 150;
 
 /**
@@ -80,6 +91,9 @@ export function buildCommandString(options: WayfinderOptions = {}): string {
     }
     if (options.actions === false) {
         flags.push('--skip-actions');
+    }
+    if (options.types === false) {
+        flags.push('--skip-types');
     }
     if (options.formVariants === true) {
         flags.push('--with-form');

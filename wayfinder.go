@@ -29,10 +29,13 @@ type resolvedOptions struct {
 	Path           string
 	SkipActions    bool
 	SkipRoutes     bool
+	SkipTypes      bool
 	WithForm       bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string
+	TypePaths      []string
+	RootDir        string
 }
 
 // Generate inspects all registered Goravel routes and writes TypeScript definitions
@@ -54,6 +57,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	wayfinderDir := filepath.Join(outputPath, "wayfinder")
 	actionsDir := filepath.Join(outputPath, "actions")
 	routesDir := filepath.Join(outputPath, "routes")
+	typesDir := filepath.Join(outputPath, "types")
 
 	// Clean only the managed subdirectories so unrelated user files in resources/js are untouched.
 	if err := os.RemoveAll(wayfinderDir); err != nil {
@@ -67,6 +71,11 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	if !resolved.SkipRoutes {
 		if err := os.RemoveAll(routesDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", routesDir, err)
+		}
+	}
+	if !resolved.SkipTypes {
+		if err := os.RemoveAll(typesDir); err != nil {
+			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", typesDir, err)
 		}
 	}
 
@@ -101,12 +110,24 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		routesCount = count
 	}
 
+	// 4. Generate types/ (models, HTTP requests, HTTP responses, enums, etc.).
+	typesCount := 0
+	if !resolved.SkipTypes {
+		files, count, err := generateTypes(resolved.RootDir, typesDir, resolved.ModulePrefix, resolved.TypePaths)
+		if err != nil {
+			return nil, err
+		}
+		generatedFiles = append(generatedFiles, files...)
+		typesCount = count
+	}
+
 	sort.Strings(generatedFiles)
 
 	return &contracts.GenerateResult{
 		OutputPath:     outputPath,
 		ActionsCount:   actionsCount,
 		RoutesCount:    routesCount,
+		TypesCount:     typesCount,
 		GeneratedFiles: generatedFiles,
 	}, nil
 }
@@ -122,6 +143,7 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		}
 		res.SkipActions = w.config.GetBool("wayfinder.skip_actions", false)
 		res.SkipRoutes = w.config.GetBool("wayfinder.skip_routes", false)
+		res.SkipTypes = w.config.GetBool("wayfinder.skip_types", false)
 		res.WithForm = w.config.GetBool("wayfinder.with_form", false)
 		res.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
 		if prefixes, ok := w.config.Get("wayfinder.ignore_prefixes").([]string); ok {
@@ -129,6 +151,9 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		}
 		if ignoreRoutes, ok := w.config.Get("wayfinder.ignore_routes").([]string); ok {
 			res.IgnoreRoutes = ignoreRoutes
+		}
+		if typePaths, ok := w.config.Get("wayfinder.type_paths").([]string); ok {
+			res.TypePaths = typePaths
 		}
 	}
 
@@ -142,6 +167,9 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		if opt.SkipRoutes != nil {
 			res.SkipRoutes = *opt.SkipRoutes
 		}
+		if opt.SkipTypes != nil {
+			res.SkipTypes = *opt.SkipTypes
+		}
 		if opt.WithForm != nil {
 			res.WithForm = *opt.WithForm
 		}
@@ -154,6 +182,13 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		if len(opt.IgnoreRoutes) > 0 {
 			res.IgnoreRoutes = opt.IgnoreRoutes
 		}
+		if len(opt.TypePaths) > 0 {
+			res.TypePaths = opt.TypePaths
+		}
+	}
+
+	if res.RootDir == "" {
+		res.RootDir = "."
 	}
 
 	if res.ModulePrefix == "" {
