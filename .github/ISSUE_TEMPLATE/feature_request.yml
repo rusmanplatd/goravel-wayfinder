@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an enhancement or new capability for Goravel Wayfinder
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What problem does this solve, or what workflow would it improve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the generated TypeScript output, CLI flag, or API you have in mind.
+    validations:
+      required: true

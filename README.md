@@ -1,6 +1,9 @@
 # Goravel Wayfinder
 
-[![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go)](https://go.dev/)
+[![CI](https://github.com/rusmanplatd/goravel-wayfinder/actions/workflows/ci.yml/badge.svg)](https://github.com/rusmanplatd/goravel-wayfinder/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go)](https://go.dev/)
+[![Go Reference](https://pkg.go.dev/badge/github.com/rusmanplatd/goravel-wayfinder.svg)](https://pkg.go.dev/github.com/rusmanplatd/goravel-wayfinder)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Goravel Wayfinder** bridges your [Goravel](https://www.goravel.dev/) backend and TypeScript frontend — inspired by [Laravel Wayfinder](https://github.com/laravel/wayfinder). It inspects your registered Goravel routes and automatically generates fully-typed, importable TypeScript functions for controller actions and named routes.
 
