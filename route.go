@@ -10,13 +10,15 @@ import (
 
 // Route is a normalized representation of a Goravel HTTP route ready for TS generation.
 type Route struct {
-	Domain      string
-	Path        string
-	TemplateURL string
-	Methods     []string
-	Name        string
-	Handler     *ParsedHandler
-	Parameters  []Parameter
+	Domain       string
+	Path         string
+	TemplateURL  string
+	Methods      []string
+	Name         string
+	Handler      *ParsedHandler
+	Parameters   []Parameter
+	RequestType  *EndpointTypeRef
+	ResponseType *EndpointTypeRef
 }
 
 // DefaultMethod returns the primary HTTP method for this route (the first in Methods).
@@ -48,6 +50,17 @@ func (r *Route) AllParametersOptional() bool {
 		}
 	}
 	return true
+}
+
+// HasMutatingMethod reports whether the route handles a method that typically carries a request body.
+func (r *Route) HasMutatingMethod() bool {
+	for _, m := range r.Methods {
+		switch m {
+		case "post", "put", "patch", "delete":
+			return true
+		}
+	}
+	return false
 }
 
 var (

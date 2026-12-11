@@ -22,6 +22,8 @@ export type CsrfConfig =
           token?: () => string | null | undefined
       }
 
+type NoInferType<T> = [T][T extends any ? 0 : never]
+
 export interface HttpRequestOptions<TBody = unknown>
     extends Omit<RequestInit, 'method' | 'body' | 'headers'> {
     body?: TBody
@@ -34,7 +36,7 @@ export interface HttpRequestOptions<TBody = unknown>
 
 export interface EndpointFetchOptions<TBody = unknown>
     extends RouteQueryOptions,
-        HttpRequestOptions<TBody> {
+        HttpRequestOptions<NoInferType<TBody>> {
     client?: HttpClient
 }
 
@@ -43,7 +45,7 @@ export interface HttpRequestContext {
     method: Uppercase<Method>
     headers: Headers
     init: RequestInit
-    route: RouteDefinition<Method>
+    route: RouteDefinition<Method, unknown, unknown>
     options: HttpRequestOptions
 }
 
@@ -75,11 +77,19 @@ export interface HttpClientConfig {
 
 export interface HttpClient {
     request<TResponse = unknown, TBody = unknown>(
-        route: RouteDefinition<Method>,
+        route: RouteDefinition<Method, TResponse, TBody>,
+        options?: HttpRequestOptions<NoInferType<TBody>>,
+    ): Promise<TResponse>
+    request<TResponse, TBody = unknown>(
+        route: RouteDefinition<Method, unknown, unknown>,
         options?: HttpRequestOptions<TBody>,
     ): Promise<TResponse>
     raw<TBody = unknown>(
-        route: RouteDefinition<Method>,
+        route: RouteDefinition<Method, any, TBody>,
+        options?: HttpRequestOptions<NoInferType<TBody>>,
+    ): Promise<Response>
+    raw<TBody = unknown>(
+        route: RouteDefinition<Method, any, unknown>,
         options?: HttpRequestOptions<TBody>,
     ): Promise<Response>
     configure(config: Partial<HttpClientConfig>): void
@@ -424,7 +434,7 @@ export const createHttpClient = (
     const errorInterceptors: ErrorInterceptor[] = toArray(initialConfig.onError)
 
     const execute = async <TBody = unknown>(
-        route: RouteDefinition<Method>,
+        route: RouteDefinition<Method, any, any>,
         options: HttpRequestOptions<TBody> = {},
     ): Promise<{ response: Response; context: HttpRequestContext }> => {
         const method = route.method.toUpperCase() as Uppercase<Method>
@@ -563,7 +573,7 @@ export const createHttpClient = (
 
     return {
         async request<TResponse = unknown, TBody = unknown>(
-            route: RouteDefinition<Method>,
+            route: RouteDefinition<Method, any, any>,
             options: HttpRequestOptions<TBody> = {},
         ): Promise<TResponse> {
             const { response, context } = await execute(route, options)
@@ -575,7 +585,7 @@ export const createHttpClient = (
         },
 
         async raw<TBody = unknown>(
-            route: RouteDefinition<Method>,
+            route: RouteDefinition<Method, any, any>,
             options: HttpRequestOptions<TBody> = {},
         ): Promise<Response> {
             const { response } = await execute(route, {
@@ -658,8 +668,18 @@ export const configureHttpClient = (
     http.configure(config)
 }
 
-export const request = <TResponse = unknown, TBody = unknown>(
-    route: RouteDefinition<Method>,
+export function request<TResponse = unknown, TBody = unknown>(
+    route: RouteDefinition<Method, TResponse, TBody>,
+    options?: HttpRequestOptions<NoInferType<TBody>>,
+): Promise<TResponse>
+export function request<TResponse, TBody = unknown>(
+    route: RouteDefinition<Method, unknown, unknown>,
     options?: HttpRequestOptions<TBody>,
-): Promise<TResponse> => http.request<TResponse, TBody>(route, options)
+): Promise<TResponse>
+export function request<TResponse = unknown, TBody = unknown>(
+    route: RouteDefinition<Method, any, any>,
+    options?: HttpRequestOptions<TBody>,
+): Promise<TResponse> {
+    return http.request<TResponse, TBody>(route, options)
+}
 `

@@ -92,7 +92,7 @@ type User struct {
 `
 	require.NoError(t, writeFileWithDirs(filepath.Join(projectRoot, "modules", "chat", "models", "user.go"), moduleModelCode))
 
-	files, count, err := generateTypes(projectRoot, typesOutDir, "github.com/acme/app", DefaultTypePaths)
+	files, count, _, err := generateTypes(projectRoot, typesOutDir, "github.com/acme/app", DefaultTypePaths)
 	require.NoError(t, err)
 	assert.Equal(t, 7, count) // Status, JSONB, User, CreateUserRequest, APIResponse, UserResponse, chat.User
 	assert.NotEmpty(t, files)

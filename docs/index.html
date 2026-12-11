@@ -977,19 +977,19 @@ try {
         </div>
 
         <h3>Per-Endpoint <code>.fetch()</code> Helpers (<code>--with-http</code>)</h3>
-        <p>Enable <code>--with-http</code> (or <code>"with_http": true</code> in <code>config/wayfinder.go</code> / <code>httpClient: true</code> in Vite) to attach <code>.fetch</code> and per-verb <code>.fetch.&lt;method&gt;</code> helpers directly to generated actions and named routes:</p>
+        <p>Enable <code>--with-http</code> (or <code>"with_http": true</code> in <code>config/wayfinder.go</code> / <code>httpClient: true</code> in Vite) to attach <code>.fetch</code> and per-verb <code>.fetch.&lt;method&gt;</code> helpers directly to generated actions and named routes. When <code>types/</code> generation is enabled, Wayfinder inspects your Go controller methods (<code>ValidateRequest</code>, <code>Bind</code>, <code>Json</code>, etc.) and automatically wires the generated request and response types into both <code>RouteDefinition</code> and <code>.fetch()</code>:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
           <pre><code>import { show, store, update, deleteMethod } from '@/actions/app/http/controllers/PostController';
-import type { Post } from '@/types/app/models';
 
-const post = await show.fetch&lt;Post&gt;(1, { query: { include: 'author' } });
-const created = await store.fetch&lt;Post&gt;({ body: { title: 'Hello' } });
+// Request body and response types are inferred automatically from your Go controller!
+const post = await show.fetch(1, { query: { include: 'author' } });
+const created = await store.fetch({ body: { title: 'Hello' } });
 await update.fetch.patch(1, { body: { title: 'Updated' } });
 await deleteMethod.fetch(1); // 204 No Content -&gt; undefined
 
-// Override with a custom HttpClient instance per call
-await show.fetch&lt;Post&gt;(1, { client: externalApi });</code></pre>
+// Override response/body types or pass a custom HttpClient per call
+await show.fetch&lt;CustomPost&gt;(1, { client: externalApi });</code></pre>
         </div>
 
         <h3>Client &amp; Request Options</h3>

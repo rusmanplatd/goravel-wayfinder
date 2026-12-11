@@ -143,8 +143,8 @@ configureHttpClient({
     },
 });
 
-// Execute any RouteDefinition directly
-const post = await http.request<Post>(show(1));
+// Execute any RouteDefinition directly (request & response types are inferred automatically from your Go controller!)
+const post = await http.request(show(1));
 
 // Handle typed HTTP & 422 validation errors
 try {
@@ -155,21 +155,20 @@ try {
     }
 }
 
-// Or create an isolated client instance
+// Or create an isolated client instance (explicit generic overrides still work)
 const api = createHttpClient({ baseUrl: 'https://api.example.com', csrf: false });
 const created = await api.request<Post>(store(), { body: { title: 'Hello' } });
 ```
 
 ### Per-Endpoint `.fetch()` Helpers (`--with-http`)
 
-Enable `--with-http` (or `"with_http": true` in `config/wayfinder.go`, or `httpClient: true` in the Vite plugin) to attach `.fetch` helpers directly to generated actions and routes:
+Enable `--with-http` (or `"with_http": true` in `config/wayfinder.go`, or `httpClient: true` in the Vite plugin) to attach `.fetch` helpers directly to generated actions and routes. Request body (`TBody`) and response (`TResponse`) types are automatically inferred from your Go controller methods (`ValidateRequest`, `Bind`, `Json`, etc.) when `types/` generation is enabled:
 
 ```ts
 import { show, store, update } from '@/actions/app/http/controllers/PostController';
-import type { Post } from '@/types/app/models';
 
-const post = await show.fetch<Post>(1, { query: { include: 'author' } });
-const created = await store.fetch<Post>({ body: { title: 'Hello' } });
+const post = await show.fetch(1, { query: { include: 'author' } });
+const created = await store.fetch({ body: { title: 'Hello' } });
 await update.fetch.patch(1, { body: { title: 'Updated' } });
 ```
 

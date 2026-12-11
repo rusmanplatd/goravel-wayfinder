@@ -95,7 +95,25 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	}
 	generatedFiles = append(generatedFiles, httpRuntimePath)
 
-	// 2. Generate actions/.
+	// 2. Generate types/ (models, HTTP requests, HTTP responses, enums, etc.) first
+	// so controller actions and named routes can reference inferred request/response types.
+	typesCount := 0
+	var pkgsByImport map[string]*scannedPackage
+	if !resolved.SkipTypes {
+		files, count, scanned, err := generateTypes(resolved.RootDir, typesDir, resolved.ModulePrefix, resolved.TypePaths)
+		if err != nil {
+			return nil, err
+		}
+		generatedFiles = append(generatedFiles, files...)
+		typesCount = count
+		pkgsByImport = scanned
+	}
+
+	if len(pkgsByImport) > 0 {
+		resolveEndpointTypes(resolved.RootDir, routes, pkgsByImport)
+	}
+
+	// 3. Generate actions/.
 	actionsCount := 0
 	if !resolved.SkipActions {
 		files, count, err := generateActions(actionsDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
@@ -106,7 +124,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		actionsCount = count
 	}
 
-	// 3. Generate routes/.
+	// 4. Generate routes/.
 	routesCount := 0
 	if !resolved.SkipRoutes {
 		files, count, err := generateNamedRoutes(routesDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
@@ -115,17 +133,6 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		}
 		generatedFiles = append(generatedFiles, files...)
 		routesCount = count
-	}
-
-	// 4. Generate types/ (models, HTTP requests, HTTP responses, enums, etc.).
-	typesCount := 0
-	if !resolved.SkipTypes {
-		files, count, err := generateTypes(resolved.RootDir, typesDir, resolved.ModulePrefix, resolved.TypePaths)
-		if err != nil {
-			return nil, err
-		}
-		generatedFiles = append(generatedFiles, files...)
-		typesCount = count
 	}
 
 	sort.Strings(generatedFiles)

@@ -71,8 +71,9 @@ var knownEmbeddedStructs = map[string][]embeddedFieldDef{
 }
 
 // generateTypes scans Go source directories matching typePaths and writes TypeScript
-// interfaces and type aliases under typesDir.
-func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) ([]string, int, error) {
+// interfaces and type aliases under typesDir. It also returns the map of scanned
+// Go packages keyed by full import path so endpoint rendering can reference them.
+func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) ([]string, int, map[string]*scannedPackage, error) {
 	if rootDir == "" {
 		rootDir = "."
 	}
@@ -82,7 +83,7 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 
 	dirs := discoverTypeDirs(rootDir, typePaths)
 	if len(dirs) == 0 {
-		return nil, 0, nil
+		return nil, 0, nil, nil
 	}
 
 	// Pass 1: parse all discovered packages.
@@ -93,7 +94,7 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 		absDir := filepath.Join(rootDir, relDir)
 		pkg, err := parseGoPackageDir(absDir, relDir, typesDir, modulePrefix)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
 		if pkg == nil || len(pkg.types) == 0 {
 			continue
@@ -105,7 +106,7 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	}
 
 	if len(pkgs) == 0 {
-		return nil, 0, nil
+		return nil, 0, nil, nil
 	}
 
 	// Pass 2: render TypeScript files for each package.
@@ -195,11 +196,11 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	}
 
 	if err := writeNode(typesDir, root); err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 
 	sort.Strings(generatedFiles)
-	return generatedFiles, totalTypes, nil
+	return generatedFiles, totalTypes, pkgsByImport, nil
 }
 
 func discoverTypeDirs(rootDir string, patterns []string) []string {

@@ -27,8 +27,14 @@ export type RouteQueryOptions = {
     mergeQuery?: QueryParams;
 };
 
-export type RouteDefinition<TMethod extends Method | Method[]> = {
+export type RouteDefinition<
+    TMethod extends Method | Method[],
+    TResponse = unknown,
+    TBody = unknown,
+> = {
     url: string;
+    readonly __response?: () => TResponse;
+    readonly __body?: (body: TBody) => void;
 } & (TMethod extends Method[] ? { methods: TMethod } : { method: TMethod });
 
 export type RouteFormDefinition<TMethod extends Method> = {

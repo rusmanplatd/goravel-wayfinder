@@ -108,9 +108,110 @@ func RenderModuleFile(
 		return sortedEndpoints[i].ExportName < sortedEndpoints[j].ExportName
 	})
 
+	// Collect type imports needed by endpoints' inferred RequestType / ResponseType.
+	usedIdents := map[string]bool{
+		"queryParams":          true,
+		"RouteQueryOptions":    true,
+		"RouteDefinition":      true,
+		"RouteFormDefinition":  true,
+		"EndpointFetchOptions": true,
+		"http":                 true,
+		"applyUrlDefaults":     true,
+		"validateParameters":   true,
+	}
+	for name := range endpointNames {
+		usedIdents[name] = true
+	}
+	for _, ch := range activeChildren {
+		usedIdents[ch.ExportName] = true
+	}
+
+	typeImportAliases := make(map[string]string) // key: tsFilePath + "#" + typeName -> local alias
+	importsByFile := make(map[string][]crossPkgImport)
+
+	registerTypeImport := func(tsFilePath, typeName string) string {
+		key := tsFilePath + "#" + typeName
+		if alias, ok := typeImportAliases[key]; ok {
+			return alias
+		}
+		alias := typeName
+		if usedIdents[alias] {
+			for i := 2; ; i++ {
+				candidate := fmt.Sprintf("%s%d", typeName, i)
+				if !usedIdents[candidate] {
+					alias = candidate
+					break
+				}
+			}
+		}
+		usedIdents[alias] = true
+		typeImportAliases[key] = alias
+		importsByFile[tsFilePath] = append(importsByFile[tsFilePath], crossPkgImport{
+			sourcePath: tsFilePath,
+			origName:   typeName,
+			alias:      alias,
+		})
+		return alias
+	}
+
+	collectRefImports := func(ref *EndpointTypeRef) {
+		if ref == nil {
+			return
+		}
+		for _, part := range ref.Parts {
+			if part.TSFilePath != "" && part.TypeName != "" {
+				registerTypeImport(part.TSFilePath, part.TypeName)
+			}
+		}
+	}
+
+	for _, ep := range sortedEndpoints {
+		collectRefImports(ep.Route.ResponseType)
+		collectRefImports(ep.Route.RequestType)
+	}
+
+	if len(importsByFile) > 0 {
+		typeFiles := make([]string, 0, len(importsByFile))
+		for tf := range importsByFile {
+			typeFiles = append(typeFiles, tf)
+		}
+		sort.Strings(typeFiles)
+		for _, tf := range typeFiles {
+			imps := importsByFile[tf]
+			sort.Slice(imps, func(i, j int) bool {
+				return imps[i].origName < imps[j].origName
+			})
+			specs := make([]string, 0, len(imps))
+			for _, imp := range imps {
+				if imp.alias != imp.origName {
+					specs = append(specs, fmt.Sprintf("%s as %s", imp.origName, imp.alias))
+				} else {
+					specs = append(specs, imp.origName)
+				}
+			}
+			relPath := relativeTSImport(filePath, tf)
+			b.WriteString(fmt.Sprintf("import type { %s } from '%s'\n", strings.Join(specs, ", "), relPath))
+		}
+	}
+
+	formatTypeRef := func(ref *EndpointTypeRef) string {
+		if ref == nil || len(ref.Parts) == 0 {
+			return "unknown"
+		}
+		var tb strings.Builder
+		for _, part := range ref.Parts {
+			if part.TSFilePath != "" && part.TypeName != "" {
+				tb.WriteString(typeImportAliases[part.TSFilePath+"#"+part.TypeName])
+			} else {
+				tb.WriteString(part.Literal)
+			}
+		}
+		return tb.String()
+	}
+
 	for _, ep := range sortedEndpoints {
 		b.WriteString("\n")
-		b.WriteString(renderEndpoint(ep, withForm, withHttp))
+		b.WriteString(renderEndpoint(ep, withForm, withHttp, formatTypeRef))
 	}
 
 	if len(activeChildren) > 0 {
@@ -155,11 +256,13 @@ func RenderModuleFile(
 	return b.String()
 }
 
-func renderEndpoint(ep EndpointSpec, withForm, withHttp bool) string {
+func renderEndpoint(ep EndpointSpec, withForm, withHttp bool, formatTypeRef func(*EndpointTypeRef) string) string {
 	var b strings.Builder
 	r := ep.Route
 	name := ep.ExportName
 	defaultMethod := r.DefaultMethod()
+	respTS := formatTypeRef(r.ResponseType)
+	reqTS := formatTypeRef(r.RequestType)
 
 	if ep.DocComment != "" {
 		b.WriteString("/**\n")
@@ -174,8 +277,8 @@ func renderEndpoint(ep EndpointSpec, withForm, withHttp bool) string {
 
 	// Main function returning default method RouteDefinition.
 	b.WriteString(fmt.Sprintf(
-		"export const %s = (%s): RouteDefinition<'%s'> => ({\n",
-		name, argSig, defaultMethod,
+		"export const %s = (%s): %s => ({\n",
+		name, argSig, formatRouteDefType(defaultMethod, respTS, reqTS),
 	))
 	b.WriteString(fmt.Sprintf("    url: %s.url(%s),\n", name, argCall))
 	b.WriteString(fmt.Sprintf("    method: '%s',\n", defaultMethod))
@@ -201,8 +304,8 @@ func renderEndpoint(ep EndpointSpec, withForm, withHttp bool) string {
 	for _, m := range r.Methods {
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(
-			"%s.%s = (%s): RouteDefinition<'%s'> => ({\n",
-			name, m, argSig, m,
+			"%s.%s = (%s): %s => ({\n",
+			name, m, argSig, formatRouteDefType(m, respTS, reqTS),
 		))
 		b.WriteString(fmt.Sprintf("    url: %s.url(%s),\n", name, argCall))
 		b.WriteString(fmt.Sprintf("    method: '%s',\n", m))
@@ -218,10 +321,35 @@ func renderEndpoint(ep EndpointSpec, withForm, withHttp bool) string {
 	// Optional .fetch HTTP client variants.
 	if withHttp {
 		b.WriteString("\n")
-		b.WriteString(renderHttpVariants(name, r))
+		b.WriteString(renderHttpVariants(name, r, respTS, reqTS))
 	}
 
 	return b.String()
+}
+
+func methodResponseType(method, respTS string) string {
+	if method == "head" {
+		return "unknown"
+	}
+	return respTS
+}
+
+func methodBodyType(method, reqTS string) string {
+	switch method {
+	case "post", "put", "patch", "delete":
+		return reqTS
+	default:
+		return "unknown"
+	}
+}
+
+func formatRouteDefType(method, respTS, reqTS string) string {
+	rType := methodResponseType(method, respTS)
+	bType := methodBodyType(method, reqTS)
+	if rType == "unknown" && bType == "unknown" {
+		return fmt.Sprintf("RouteDefinition<'%s'>", method)
+	}
+	return fmt.Sprintf("RouteDefinition<'%s', %s, %s>", method, rType, bType)
 }
 
 func renderURLBody(name string, r *Route) string {
@@ -357,8 +485,9 @@ func htmlFormMethod(httpMethod string) string {
 	}
 }
 
-func renderHttpVariants(name string, r *Route) string {
+func renderHttpVariants(name string, r *Route, respTS, reqTS string) string {
 	var b strings.Builder
+	defaultMethod := r.DefaultMethod()
 	fetchArgSig := buildFetchArgsSignature(r.Parameters)
 	routeCallArgs := "{ query, mergeQuery }"
 	if len(r.Parameters) > 0 {
@@ -367,13 +496,13 @@ func renderHttpVariants(name string, r *Route) string {
 
 	// Main .fetch function using the route's default HTTP method.
 	b.WriteString(fmt.Sprintf(
-		"const %sFetch = <TResponse = unknown, TBody = unknown>(%s): Promise<TResponse> => {\n",
-		name, fetchArgSig,
+		"const %sFetch = <TResponse = %s, TBody = %s>(%s): Promise<TResponse> => {\n",
+		name, methodResponseType(defaultMethod, respTS), methodBodyType(defaultMethod, reqTS), fetchArgSig,
 	))
 	b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
 	b.WriteString(fmt.Sprintf(
-		"    return (client ?? http).request<TResponse, TBody>(%s(%s), requestOptions)\n",
-		name, routeCallArgs,
+		"    return (client ?? http).request<TResponse, TBody>(%s(%s) as unknown as RouteDefinition<'%s', TResponse, TBody>, requestOptions)\n",
+		name, routeCallArgs, defaultMethod,
 	))
 	b.WriteString("}\n")
 
@@ -381,13 +510,13 @@ func renderHttpVariants(name string, r *Route) string {
 	for _, m := range r.Methods {
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(
-			"%sFetch.%s = <TResponse = unknown, TBody = unknown>(%s): Promise<TResponse> => {\n",
-			name, m, fetchArgSig,
+			"%sFetch.%s = <TResponse = %s, TBody = %s>(%s): Promise<TResponse> => {\n",
+			name, m, methodResponseType(m, respTS), methodBodyType(m, reqTS), fetchArgSig,
 		))
 		b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
 		b.WriteString(fmt.Sprintf(
-			"    return (client ?? http).request<TResponse, TBody>(%s.%s(%s), requestOptions)\n",
-			name, m, routeCallArgs,
+			"    return (client ?? http).request<TResponse, TBody>(%s.%s(%s) as unknown as RouteDefinition<'%s', TResponse, TBody>, requestOptions)\n",
+			name, m, routeCallArgs, m,
 		))
 		b.WriteString("}\n")
 	}
