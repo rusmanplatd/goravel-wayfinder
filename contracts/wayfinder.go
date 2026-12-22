@@ -7,6 +7,7 @@ type GenerateOptions struct {
 	SkipActions    *bool
 	SkipRoutes     *bool
 	SkipTypes      *bool
+	SkipSchemas    *bool
 	WithForm       *bool
 	WithHttp       *bool
 	ModulePrefix   string
@@ -21,6 +22,7 @@ type GenerateResult struct {
 	ActionsCount   int
 	RoutesCount    int
 	TypesCount     int
+	SchemasCount   int
 	GeneratedFiles []string
 }
 

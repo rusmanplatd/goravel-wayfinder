@@ -30,6 +30,7 @@ type resolvedOptions struct {
 	SkipActions    bool
 	SkipRoutes     bool
 	SkipTypes      bool
+	SkipSchemas    bool
 	WithForm       bool
 	WithHttp       bool
 	ModulePrefix   string
@@ -59,6 +60,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	actionsDir := filepath.Join(outputPath, "actions")
 	routesDir := filepath.Join(outputPath, "routes")
 	typesDir := filepath.Join(outputPath, "types")
+	schemasDir := filepath.Join(outputPath, "schemas")
 
 	// Clean only the managed subdirectories so unrelated user files in resources/js are untouched.
 	if err := os.RemoveAll(wayfinderDir); err != nil {
@@ -77,6 +79,11 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	if !resolved.SkipTypes {
 		if err := os.RemoveAll(typesDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", typesDir, err)
+		}
+	}
+	if !resolved.SkipSchemas {
+		if err := os.RemoveAll(schemasDir); err != nil {
+			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", schemasDir, err)
 		}
 	}
 
@@ -107,6 +114,17 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		generatedFiles = append(generatedFiles, files...)
 		typesCount = count
 		pkgsByImport = scanned
+	}
+
+	// 2b. Generate schemas/ (Zod validation schemas for models and FormRequests).
+	schemasCount := 0
+	if !resolved.SkipSchemas {
+		files, count, err := generateSchemas(resolved.RootDir, schemasDir, typesDir, resolved.ModulePrefix, resolved.TypePaths, pkgsByImport)
+		if err != nil {
+			return nil, err
+		}
+		generatedFiles = append(generatedFiles, files...)
+		schemasCount = count
 	}
 
 	if len(pkgsByImport) > 0 {
@@ -142,6 +160,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		ActionsCount:   actionsCount,
 		RoutesCount:    routesCount,
 		TypesCount:     typesCount,
+		SchemasCount:   schemasCount,
 		GeneratedFiles: generatedFiles,
 	}, nil
 }
@@ -158,6 +177,7 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		res.SkipActions = w.config.GetBool("wayfinder.skip_actions", false)
 		res.SkipRoutes = w.config.GetBool("wayfinder.skip_routes", false)
 		res.SkipTypes = w.config.GetBool("wayfinder.skip_types", false)
+		res.SkipSchemas = w.config.GetBool("wayfinder.skip_schemas", false)
 		res.WithForm = w.config.GetBool("wayfinder.with_form", false)
 		res.WithHttp = w.config.GetBool("wayfinder.with_http", false)
 		res.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
@@ -184,6 +204,9 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		}
 		if opt.SkipTypes != nil {
 			res.SkipTypes = *opt.SkipTypes
+		}
+		if opt.SkipSchemas != nil {
+			res.SkipSchemas = *opt.SkipSchemas
 		}
 		if opt.WithForm != nil {
 			res.WithForm = *opt.WithForm

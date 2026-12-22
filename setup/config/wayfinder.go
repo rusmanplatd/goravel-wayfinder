@@ -19,6 +19,9 @@ func init() {
 		// Skip generating TypeScript types for models, HTTP requests, responses, etc.
 		"skip_types": false,
 
+		// Skip generating Zod validation schemas for models and FormRequests.
+		"skip_schemas": false,
+
 		// Generate HTML form variants (.form) with method spoofing.
 		"with_form": true,
 

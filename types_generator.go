@@ -33,11 +33,13 @@ type scannedPackage struct {
 }
 
 type scannedType struct {
-	name       string
-	spec       *ast.TypeSpec
-	imports    map[string]string // file-level import alias/pkgName -> full import path
-	isStruct   bool
-	typeParams map[string]bool
+	name          string
+	spec          *ast.TypeSpec
+	imports       map[string]string // file-level import alias/pkgName -> full import path
+	isStruct      bool
+	typeParams    map[string]bool
+	isFormRequest bool
+	rules         map[string][]string // FormRequest Rules() field -> rule tokens
 }
 
 type embeddedFieldDef struct {
@@ -282,6 +284,8 @@ func parseGoPackageDir(absDir, relDir, typesDir, modulePrefix string) (*scannedP
 	}
 
 	fset := token.NewFileSet()
+	formRules := make(map[string]map[string][]string) // receiver type name -> field rules
+	formRequests := make(map[string]bool)
 	for _, filePath := range goFiles {
 		file, err := parser.ParseFile(fset, filePath, nil, 0)
 		if err != nil {
@@ -292,6 +296,16 @@ func parseGoPackageDir(absDir, relDir, typesDir, modulePrefix string) (*scannedP
 		imports := extractFileImports(file)
 
 		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				if recvName, rules, ok := extractFormRequestRules(fn); ok {
+					formRequests[recvName] = true
+					if len(rules) > 0 {
+						formRules[recvName] = rules
+					}
+				}
+				continue
+			}
+
 			genDecl, ok := decl.(*ast.GenDecl)
 			if !ok {
 				continue
@@ -355,6 +369,13 @@ func parseGoPackageDir(absDir, relDir, typesDir, modulePrefix string) (*scannedP
 					}
 				}
 			}
+		}
+	}
+
+	for recvName := range formRequests {
+		if st, ok := pkg.types[recvName]; ok {
+			st.isFormRequest = true
+			st.rules = formRules[recvName]
 		}
 	}
 

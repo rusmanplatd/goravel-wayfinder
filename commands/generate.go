@@ -49,6 +49,10 @@ func (g *Generate) Extend() command.Extend {
 				Usage: "Skip generating TypeScript types for models, requests, and responses",
 			},
 			&command.BoolFlag{
+				Name:  "skip-schemas",
+				Usage: "Skip generating Zod validation schemas for models and FormRequests",
+			},
+			&command.BoolFlag{
 				Name:  "with-form",
 				Usage: "Generate HTML form helper variants (.form)",
 			},
@@ -84,6 +88,10 @@ func (g *Generate) Handle(ctx console.Context) error {
 		v := true
 		opts.SkipTypes = &v
 	}
+	if ctx.OptionBool("skip-schemas") {
+		v := true
+		opts.SkipSchemas = &v
+	}
 	if ctx.OptionBool("with-form") {
 		v := true
 		opts.WithForm = &v
@@ -100,10 +108,11 @@ func (g *Generate) Handle(ctx console.Context) error {
 	}
 
 	ctx.Success(fmt.Sprintf(
-		"Wayfinder generated %d actions, %d named routes, and %d types in %s (%d files)",
+		"Wayfinder generated %d actions, %d named routes, %d types, and %d schemas in %s (%d files)",
 		result.ActionsCount,
 		result.RoutesCount,
 		result.TypesCount,
+		result.SchemasCount,
 		result.OutputPath,
 		len(result.GeneratedFiles),
 	))
