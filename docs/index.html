@@ -701,6 +701,7 @@
       <div class="nav-group">
         <div class="nav-title">Tooling &amp; Reference</div>
         <ul class="nav-list">
+          <li><a href="#file-explorer">Generated File Explorer</a></li>
           <li><a href="#vite-plugin">Companion Vite Plugin</a></li>
           <li><a href="#configuration">Configuration</a></li>
           <li><a href="#programmatic-api">Go Facade &amp; API</a></li>
@@ -717,6 +718,7 @@
         </p>
         <div class="hero-buttons">
           <a class="btn btn-primary" href="#installation">Get Started</a>
+          <a class="btn btn-secondary" href="explorer.html" target="_blank" rel="noopener">Live Explorer Demo</a>
           <a class="btn btn-secondary" href="https://pkg.go.dev/github.com/rusmanplatd/goravel-wayfinder" target="_blank" rel="noopener">Go Reference</a>
           <a class="btn btn-secondary" href="https://github.com/rusmanplatd/goravel-wayfinder" target="_blank" rel="noopener">View on GitHub</a>
         </div>
@@ -759,6 +761,10 @@
           <div class="card">
             <h4>Companion Vite Plugin</h4>
             <p><code>@goravel/vite-plugin-wayfinder</code> runs generation automatically on build start and watches Go route, controller, and model files during development.</p>
+          </div>
+          <div class="card">
+            <h4>Interactive File Explorer</h4>
+            <p>Enable <code>--with-docs</code> to generate a self-contained <code>wayfinder/explorer.html</code> powered by Monaco Editor (with offline fallback) for browsing files, exports, and routes.</p>
           </div>
         </div>
       </section>
@@ -1228,6 +1234,25 @@ if (!result.success) {
         </div>
       </section>
 
+      <section id="file-explorer">
+        <h2>Generated File Explorer (<code>--with-docs</code>)</h2>
+        <p>Pass <code>--with-docs</code> (or set <code>"with_docs": true</code> in <code>config/wayfinder.go</code> / <code>docs: true</code> in Vite) to generate a self-contained HTML explorer at <code>wayfinder/explorer.html</code>. Open it directly in any browser (including via <code>file://</code>) to inspect everything Wayfinder generated.</p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code class="language-bash">go run . artisan wayfinder:generate --with-docs
+# Output: resources/js/wayfinder/explorer.html</code></pre>
+        </div>
+
+        <ul>
+          <li><strong>File Explorer View:</strong> Collapsible directory tree with category filter pills (<code>Actions</code>, <code>Routes</code>, <code>Types</code>, <code>Schemas</code>, <code>Runtime</code>), read-only <strong>Monaco Editor</strong> (minimap, code folding, find, word wrap, light/dark sync, with automatic offline fallback), clickable exported-symbol jump pills, and one-click <strong>Copy Import</strong>, <strong>Copy Path</strong>, and <strong>Copy Code</strong> buttons.</li>
+          <li><strong>Routes Table View:</strong> Filterable table of all normalized routes with color-coded HTTP method badges, highlighted <code>{param}</code> tokens, controller handlers, inferred request/response types, and direct jump buttons to open the corresponding action or route file.</li>
+          <li><strong>Fast Navigation:</strong> Press <code>/</code> or <code>Cmd/Ctrl+K</code> to search across file paths, exported symbols, file contents, and routes; supports light/dark themes and URL hash deep-linking (<code>#file=...&amp;L=...</code>, <code>#routes</code>).</li>
+        </ul>
+
+        <p><a class="btn btn-primary" href="explorer.html" target="_blank" rel="noopener">Open Live Explorer Demo</a></p>
+      </section>
+
       <section id="vite-plugin">
         <h2>Companion Vite Plugin</h2>
         <p>The companion Vite plugin (<code>@goravel/vite-plugin-wayfinder</code>, located in <code>vite-plugin/</code>) runs <code>wayfinder:generate</code> automatically on <code>vite build</code> / <code>vite dev</code> startup and watches your Go source files for live regeneration with debouncing and queued reruns.</p>
@@ -1309,13 +1334,16 @@ export default defineConfig({
 
 withForm := true
 withHttp := true
+withDocs := true
 result, err := facades.Wayfinder().Generate(contracts.GenerateOptions{
     Path:           "resources/js",
     WithForm:       &amp;withForm,
     WithHttp:       &amp;withHttp,
+    WithDocs:       &amp;withDocs,
     IgnorePrefixes: []string{"/_debug", "/swagger"},
     IgnoreRoutes:   []string{"ignition.*"},
-})</code></pre>
+})
+// result.DocsPath -&gt; "resources/js/wayfinder/explorer.html"</code></pre>
         </div>
       </section>
 

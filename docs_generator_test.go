@@ -42,6 +42,8 @@ func TestWayfinderGenerateWithDocsExplorer(t *testing.T) {
 
 	assert.Contains(t, html, "<!DOCTYPE html>")
 	assert.Contains(t, html, "Goravel Wayfinder — Generated File Explorer")
+	assert.Contains(t, html, "monaco-editor")
+	assert.Contains(t, html, `id="monacoContainer"`)
 	assert.NotContains(t, html, "__WAYFINDER_DATA__")
 
 	// Extract and parse the embedded JSON payload.

@@ -20,7 +20,7 @@
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
 - **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
-- **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` to browse generated files, exported symbols, and routes with search, syntax highlighting, copy-import helpers, and light/dark themes
+- **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` powered by Monaco Editor (with automatic offline fallback) to browse generated files, exported symbols, and routes with search, copy-import helpers, and light/dark themes
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
 

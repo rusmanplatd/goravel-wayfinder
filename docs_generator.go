@@ -934,11 +934,34 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       color: var(--text-tertiary);
     }
 
+    .monaco-wrap {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      position: relative;
+      background: var(--bg-code);
+    }
+
+    .monaco-line-hl {
+      background: var(--bg-line-hl);
+    }
+
+    .icon-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
     .code-scroll {
       flex: 1;
       overflow: auto;
       background: var(--bg-code);
       padding: 12px 0 32px;
+    }
+
+    .code-scroll.wrap .code-src {
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .code-table {
@@ -1163,12 +1186,14 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
             <span class="file-path" id="viewerPath"></span>
             <span class="file-meta" id="viewerMeta"></span>
             <div class="file-actions">
+              <button class="icon-btn" id="btnWrap" title="Toggle word wrap">Wrap</button>
               <button class="icon-btn" id="btnCopyImport">Copy Import</button>
               <button class="icon-btn" id="btnCopyPath">Copy Path</button>
               <button class="icon-btn" id="btnCopyCode">Copy Code</button>
             </div>
           </div>
           <div class="symbols-bar hidden" id="symbolsBar"></div>
+          <div class="monaco-wrap hidden" id="monacoContainer"></div>
           <div class="code-scroll" id="codeScroll">
             <table class="code-table"><tbody id="codeBody"></tbody></table>
           </div>
@@ -1213,8 +1238,15 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         query: "",
         selectedFile: null,
         highlightLine: null,
+        wordWrap: "off",
         openDirs: {}
       };
+
+      var MONACO_CDN = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min";
+      var monacoState = "loading"; // "loading" | "ready" | "failed"
+      var monacoEditor = null;
+      var monacoModels = {};
+      var monacoDecorations = [];
 
       // Open top-level directories by default.
       FILES.forEach(function (f) {
@@ -1242,6 +1274,8 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       var elSymbolsBar = document.getElementById("symbolsBar");
       var elCodeBody = document.getElementById("codeBody");
       var elCodeScroll = document.getElementById("codeScroll");
+      var elMonacoContainer = document.getElementById("monacoContainer");
+      var elBtnWrap = document.getElementById("btnWrap");
       var elRoutesToolbar = document.getElementById("routesToolbar");
       var elRoutesBody = document.getElementById("routesBody");
 
@@ -1523,6 +1557,79 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         elOverviewPane.innerHTML = html;
       }
 
+      function currentMonacoTheme() {
+        return (document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "vs-dark" : "vs";
+      }
+
+      function initMonaco() {
+        window.MonacoEnvironment = {
+          getWorkerUrl: function () {
+            var workerSrc =
+              "self.MonacoEnvironment = { baseUrl: '" + MONACO_CDN + "/' };" +
+              "importScripts('" + MONACO_CDN + "/vs/base/worker/workerMain.js');";
+            return URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }));
+          }
+        };
+
+        var loader = document.createElement("script");
+        loader.src = MONACO_CDN + "/vs/loader.js";
+        loader.async = true;
+        loader.onerror = function () {
+          monacoState = "failed";
+        };
+        loader.onload = function () {
+          if (typeof window.require !== "function") {
+            monacoState = "failed";
+            return;
+          }
+          window.require.config({ paths: { vs: MONACO_CDN + "/vs" } });
+          window.require(["vs/editor/editor.main"], function () {
+            if (!window.monaco) {
+              monacoState = "failed";
+              return;
+            }
+            window.monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
+              noSemanticValidation: true,
+              noSyntaxValidation: false
+            });
+            monacoEditor = window.monaco.editor.create(elMonacoContainer, {
+              value: "",
+              language: "typescript",
+              theme: currentMonacoTheme(),
+              readOnly: true,
+              automaticLayout: true,
+              minimap: { enabled: true },
+              scrollBeyondLastLine: false,
+              renderLineHighlight: "line",
+              fontSize: 13,
+              lineHeight: 21,
+              tabSize: 4,
+              wordWrap: state.wordWrap,
+              padding: { top: 12, bottom: 20 },
+              smoothScrolling: true,
+              bracketPairColorization: { enabled: true }
+            });
+            monacoEditor.onMouseDown(function (e) {
+              if (
+                e.target &&
+                e.target.type === window.monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS &&
+                e.target.position &&
+                state.selectedFile
+              ) {
+                selectFile(state.selectedFile, e.target.position.lineNumber);
+              }
+            });
+            monacoState = "ready";
+            if (state.view === "explorer" && state.selectedFile) {
+              renderFileViewer();
+            }
+          }, function () {
+            monacoState = "failed";
+          });
+        };
+        document.head.appendChild(loader);
+      }
+
       function renderFileViewer() {
         var file = state.selectedFile ? FILE_BY_PATH[state.selectedFile] : null;
         if (!file) {
@@ -1554,6 +1661,44 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           elSymbolsBar.innerHTML = "";
         }
 
+        if (monacoState === "ready" && monacoEditor && window.monaco) {
+          elCodeScroll.classList.add("hidden");
+          elMonacoContainer.classList.remove("hidden");
+
+          var model = monacoModels[file.path];
+          if (!model) {
+            var uri = window.monaco.Uri.parse("file:///" + file.path);
+            model = window.monaco.editor.getModel(uri) ||
+              window.monaco.editor.createModel(file.content, "typescript", uri);
+            monacoModels[file.path] = model;
+          }
+          if (monacoEditor.getModel() !== model) {
+            monacoEditor.setModel(model);
+          }
+
+          monacoEditor.layout();
+          if (state.highlightLine) {
+            var ln = state.highlightLine;
+            monacoDecorations = monacoEditor.deltaDecorations(monacoDecorations, [
+              {
+                range: new window.monaco.Range(ln, 1, ln, 1),
+                options: { isWholeLine: true, className: "monaco-line-hl" }
+              }
+            ]);
+            monacoEditor.setPosition({ lineNumber: ln, column: 1 });
+            monacoEditor.revealLineInCenter(ln);
+          } else {
+            monacoDecorations = monacoEditor.deltaDecorations(monacoDecorations, []);
+            monacoEditor.setScrollTop(0);
+          }
+          return;
+        }
+
+        // Fallback viewer while Monaco loads or when offline.
+        elMonacoContainer.classList.add("hidden");
+        elCodeScroll.classList.remove("hidden");
+        elCodeScroll.classList.toggle("wrap", state.wordWrap === "on");
+
         var lines = file.content.split("\n");
         if (lines.length > 1 && lines[lines.length - 1] === "") {
           lines.pop();
@@ -1561,10 +1706,10 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         var q = state.query.trim();
         var rows = new Array(lines.length);
         for (var i = 0; i < lines.length; i++) {
-          var ln = i + 1;
-          var cls = state.highlightLine === ln ? "code-line highlight" : "code-line";
-          rows[i] = '<tr class="' + cls + '" id="L' + ln + '">' +
-            '<td class="code-ln" data-line="' + ln + '">' + ln + "</td>" +
+          var lineNum = i + 1;
+          var cls = state.highlightLine === lineNum ? "code-line highlight" : "code-line";
+          rows[i] = '<tr class="' + cls + '" id="L' + lineNum + '">' +
+            '<td class="code-ln" data-line="' + lineNum + '">' + lineNum + "</td>" +
             '<td class="code-src">' + highlightTSLine(lines[i], q) + "</td>" +
           "</tr>";
         }
@@ -1727,6 +1872,19 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         document.documentElement.setAttribute("data-theme", next);
         try { localStorage.setItem("wayfinder-explorer-theme", next); } catch (e) {}
         updateThemeButton();
+        if (monacoState === "ready" && window.monaco) {
+          window.monaco.editor.setTheme(currentMonacoTheme());
+        }
+      });
+
+      elBtnWrap.addEventListener("click", function () {
+        state.wordWrap = state.wordWrap === "on" ? "off" : "on";
+        elBtnWrap.classList.toggle("active", state.wordWrap === "on");
+        if (monacoState === "ready" && monacoEditor) {
+          monacoEditor.updateOptions({ wordWrap: state.wordWrap });
+        } else {
+          elCodeScroll.classList.toggle("wrap", state.wordWrap === "on");
+        }
       });
 
       elSearch.addEventListener("input", function () {
@@ -1735,7 +1893,9 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       });
 
       document.addEventListener("keydown", function (e) {
-        if ((e.key === "/" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) &&
+        var activeTag = document.activeElement ? document.activeElement.tagName : "";
+        var isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA";
+        if ((((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") || (e.key === "/" && !isTyping)) &&
             document.activeElement !== elSearch) {
           e.preventDefault();
           elSearch.focus();
@@ -1841,6 +2001,7 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       updateThemeButton();
       restoreFromHash();
       render();
+      initMonaco();
     })();
   </script>
 </body>
