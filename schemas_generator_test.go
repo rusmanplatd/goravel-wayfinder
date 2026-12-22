@@ -281,3 +281,60 @@ type Post struct {
 	assert.Equal(t, 1, res2.SchemasCount)
 	assert.FileExists(t, filepath.Join(outDir, "schemas", "app", "models", "index.ts"))
 }
+
+func TestGenerateSchemasDynamicRuleExpressions(t *testing.T) {
+	root := t.TempDir()
+	reqDir := filepath.Join(root, "app", "http", "requests")
+	require.NoError(t, os.MkdirAll(reqDir, 0o755))
+
+	reqSrc := `package requests
+
+import (
+	"fmt"
+	"strings"
+)
+
+type CreateRefGeoCountryRequest struct {
+	ContinentID string  ` + "`form:\"continent_id\" json:\"continent_id\"`" + `
+	Name        string  ` + "`form:\"name\" json:\"name\"`" + `
+	IsoCode     string  ` + "`form:\"iso_code\" json:\"iso_code\"`" + `
+	PhoneCode   *string ` + "`form:\"phone_code\" json:\"phone_code\"`" + `
+	RegionID    string  ` + "`form:\"region_id\" json:\"region_id\"`" + `
+	Code        string  ` + "`form:\"code\" json:\"code\"`" + `
+}
+
+func (r *CreateRefGeoCountryRequest) Rules(ctx any) map[string]any {
+	refGeoContinentsTable := "ref_geo_continents"
+	refGeoCountriesTable := "ref_geo_countries"
+	isoCodeRule := "required|string|min_len:2|max_len:10|unique:postgres." + refGeoCountriesTable + ",iso_code"
+	return map[string]any{
+		"continent_id": "required|uuid|exists:postgres." + refGeoContinentsTable + ",id",
+		"name":         "required|string|min_len:2|max_len:255",
+		"iso_code":     isoCodeRule,
+		"phone_code":   "nullable|string|max_len:10",
+		"region_id":    strings.Join([]string{"required", "uuid"}, "|"),
+		"code":         fmt.Sprintf("required|string|min_len:2|max_len:8|unique:postgres.%s,code", refGeoCountriesTable),
+	}
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(reqDir, "country_request.go"), []byte(reqSrc), 0o644))
+
+	schemasDir := filepath.Join(root, "resources", "js", "schemas")
+	typesDir := filepath.Join(root, "resources", "js", "types")
+
+	files, count, err := generateSchemas(root, schemasDir, typesDir, "goravel", []string{"app/http/requests"}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	require.NotEmpty(t, files)
+
+	raw, err := os.ReadFile(filepath.Join(schemasDir, "app", "http", "requests", "index.ts"))
+	require.NoError(t, err)
+	out := string(raw)
+
+	assert.Contains(t, out, "continent_id: z.string().uuid(),")
+	assert.Contains(t, out, "name: z.string().min(2).max(255),")
+	assert.Contains(t, out, "iso_code: z.string().min(2).max(10),")
+	assert.Contains(t, out, "phone_code: z.string().max(10).nullable().optional(),")
+	assert.Contains(t, out, "region_id: z.string().uuid(),")
+	assert.Contains(t, out, "code: z.string().min(2).max(8),")
+}

@@ -35,15 +35,32 @@ func extractFormRequestRules(fn *ast.FuncDecl) (string, map[string][]string, boo
 	}
 
 	localMaps := make(map[string]*ast.CompositeLit)
+	localVars := make(map[string][]string)
+	extraMapRules := make(map[string]map[string][]string)
 	var returnLit *ast.CompositeLit
+	var returnMapVar string
 
 	for _, stmt := range fn.Body.List {
 		switch s := stmt.(type) {
 		case *ast.AssignStmt:
 			if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
-				if ident, ok := s.Lhs[0].(*ast.Ident); ok {
-					if cl, ok := unwrapCompositeLit(s.Rhs[0]); ok {
-						localMaps[ident.Name] = cl
+				switch lhs := s.Lhs[0].(type) {
+				case *ast.Ident:
+					if cl, ok := unwrapCompositeLit(s.Rhs[0]); ok && isStringAnyMapExpr(cl.Type) {
+						localMaps[lhs.Name] = cl
+					} else if tokens := extractRuleTokens(s.Rhs[0], localVars); len(tokens) > 0 {
+						localVars[lhs.Name] = tokens
+					}
+				case *ast.IndexExpr:
+					if mapIdent, ok := lhs.X.(*ast.Ident); ok {
+						if key, ok := extractStringLiteral(lhs.Index); ok && key != "" {
+							if tokens := extractRuleTokens(s.Rhs[0], localVars); len(tokens) > 0 {
+								if extraMapRules[mapIdent.Name] == nil {
+									extraMapRules[mapIdent.Name] = make(map[string][]string)
+								}
+								extraMapRules[mapIdent.Name][key] = tokens
+							}
+						}
 					}
 				}
 			}
@@ -54,6 +71,7 @@ func extractFormRequestRules(fn *ast.FuncDecl) (string, map[string][]string, boo
 				} else if ident, ok := s.Results[0].(*ast.Ident); ok {
 					if cl, exists := localMaps[ident.Name]; exists {
 						returnLit = cl
+						returnMapVar = ident.Name
 					}
 				}
 			}
@@ -74,8 +92,13 @@ func extractFormRequestRules(fn *ast.FuncDecl) (string, map[string][]string, boo
 		if !ok || key == "" {
 			continue
 		}
-		if tokens := extractRuleTokens(kv.Value); len(tokens) > 0 {
+		if tokens := extractRuleTokens(kv.Value, localVars); len(tokens) > 0 {
 			rules[key] = tokens
+		}
+	}
+	if returnMapVar != "" {
+		for k, toks := range extraMapRules[returnMapVar] {
+			rules[k] = toks
 		}
 	}
 
@@ -120,20 +143,68 @@ func extractStringLiteral(expr ast.Expr) (string, bool) {
 	return s, true
 }
 
-func extractRuleTokens(expr ast.Expr) []string {
-	if s, ok := extractStringLiteral(expr); ok {
+func extractRuleTokens(expr ast.Expr, localVars map[string][]string) []string {
+	if p, ok := expr.(*ast.ParenExpr); ok {
+		return extractRuleTokens(p.X, localVars)
+	}
+	if s, ok := extractRuleStringExpr(expr); ok {
 		return splitRuleString(s)
+	}
+	if ident, ok := expr.(*ast.Ident); ok && localVars != nil {
+		if toks, exists := localVars[ident.Name]; exists {
+			return toks
+		}
+	}
+	if call, ok := expr.(*ast.CallExpr); ok {
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+			if pkgIdent, ok := sel.X.(*ast.Ident); ok {
+				if pkgIdent.Name == "fmt" && sel.Sel.Name == "Sprintf" && len(call.Args) >= 1 {
+					if s, ok := extractRuleStringExpr(call.Args[0]); ok {
+						return splitRuleString(s)
+					}
+				}
+				if pkgIdent.Name == "strings" && sel.Sel.Name == "Join" && len(call.Args) == 2 {
+					return extractRuleTokens(call.Args[0], localVars)
+				}
+			}
+		}
 	}
 	if cl, ok := unwrapCompositeLit(expr); ok {
 		var tokens []string
 		for _, elt := range cl.Elts {
-			if s, ok := extractStringLiteral(elt); ok {
-				tokens = append(tokens, splitRuleString(s)...)
-			}
+			tokens = append(tokens, extractRuleTokens(elt, localVars)...)
 		}
 		return tokens
 	}
 	return nil
+}
+
+// extractRuleStringExpr evaluates a string literal or string concatenation (`+`)
+// containing dynamic expressions (such as table names or IDs), substituting "_"
+// for non-literal operands so static rule tokens (e.g. "required|uuid|exists:...")
+// are preserved.
+func extractRuleStringExpr(expr ast.Expr) (string, bool) {
+	if p, ok := expr.(*ast.ParenExpr); ok {
+		return extractRuleStringExpr(p.X)
+	}
+	if s, ok := extractStringLiteral(expr); ok {
+		return s, true
+	}
+	if bin, ok := expr.(*ast.BinaryExpr); ok && bin.Op == token.ADD {
+		ls, lok := extractRuleStringExpr(bin.X)
+		rs, rok := extractRuleStringExpr(bin.Y)
+		if !lok && !rok {
+			return "", false
+		}
+		if !lok {
+			ls = "_"
+		}
+		if !rok {
+			rs = "_"
+		}
+		return ls + rs, true
+	}
+	return "", false
 }
 
 func splitRuleString(raw string) []string {
@@ -1130,15 +1201,15 @@ func applyRuleTokens(baseExpr string, tokens []string, isElement bool) (string, 
 			if isString {
 				constraints = append(constraints, ".regex(/^[A-Za-z0-9_-]+$/)")
 			}
-		case "min":
+		case "min", "min_len":
 			if hasArg && isNumericArg(arg) && (isString || isNumber || isArray) {
 				constraints = append(constraints, fmt.Sprintf(".min(%s)", arg))
 			}
-		case "max":
+		case "max", "max_len":
 			if hasArg && isNumericArg(arg) && (isString || isNumber || isArray) {
 				constraints = append(constraints, fmt.Sprintf(".max(%s)", arg))
 			}
-		case "size", "len":
+		case "size", "len", "str_len":
 			if hasArg && isNumericArg(arg) {
 				if isString || isArray {
 					constraints = append(constraints, fmt.Sprintf(".length(%s)", arg))
