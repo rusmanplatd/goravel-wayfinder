@@ -934,6 +934,113 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       color: var(--text-tertiary);
     }
 
+    .sidebar-resizer {
+      width: 4px;
+      flex-shrink: 0;
+      cursor: col-resize;
+      background: transparent;
+      transition: background 0.15s;
+      z-index: 5;
+    }
+
+    .sidebar-resizer:hover,
+    .sidebar-resizer.dragging {
+      background: var(--accent);
+    }
+
+    .editor-tabs {
+      display: flex;
+      align-items: center;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      flex-shrink: 0;
+      min-height: 34px;
+    }
+
+    .editor-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px 6px 12px;
+      border-right: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+      max-width: 220px;
+    }
+
+    .editor-tab:hover {
+      background: var(--bg-card-hover);
+      color: var(--text);
+    }
+
+    .editor-tab.active {
+      background: var(--bg-code);
+      color: var(--text);
+      font-weight: 500;
+      box-shadow: inset 0 2px 0 var(--accent);
+    }
+
+    .editor-tab-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .editor-tab-close {
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      font-size: 14px;
+      line-height: 1;
+      padding: 0 3px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .editor-tab-close:hover {
+      background: var(--border);
+      color: var(--text);
+    }
+
+    .editor-statusbar {
+      height: 26px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--bg-sidebar);
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      user-select: none;
+    }
+
+    .statusbar-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin-right: 5px;
+      background: var(--text-tertiary);
+    }
+
+    .status-dot.ready { background: var(--success); }
+    .status-dot.fallback { background: var(--warn); }
+
     .monaco-wrap {
       flex: 1;
       min-height: 0;
@@ -1172,21 +1279,27 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
     </header>
 
     <div class="workspace" id="explorerView">
-      <aside class="sidebar">
+      <aside class="sidebar" id="sidebar">
         <div class="cat-bar" id="catBar"></div>
         <div class="tree-scroll" id="fileTree"></div>
       </aside>
+      <div class="sidebar-resizer" id="sidebarResizer" title="Drag to resize sidebar"></div>
 
       <main class="main">
         <section class="overview" id="overviewPane"></section>
 
         <section class="main hidden" id="fileViewerPane">
+          <div class="editor-tabs hidden" id="editorTabs"></div>
           <div class="file-header">
             <span class="badge" id="viewerBadge"></span>
             <span class="file-path" id="viewerPath"></span>
             <span class="file-meta" id="viewerMeta"></span>
             <div class="file-actions">
+              <button class="icon-btn" id="btnFind" title="Find in file (Ctrl/Cmd+F)">Find</button>
               <button class="icon-btn" id="btnWrap" title="Toggle word wrap">Wrap</button>
+              <button class="icon-btn active" id="btnMinimap" title="Toggle minimap">Minimap</button>
+              <button class="icon-btn" id="btnFontDec" title="Decrease font size">A-</button>
+              <button class="icon-btn" id="btnFontInc" title="Increase font size">A+</button>
               <button class="icon-btn" id="btnCopyImport">Copy Import</button>
               <button class="icon-btn" id="btnCopyPath">Copy Path</button>
               <button class="icon-btn" id="btnCopyCode">Copy Code</button>
@@ -1196,6 +1309,17 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           <div class="monaco-wrap hidden" id="monacoContainer"></div>
           <div class="code-scroll" id="codeScroll">
             <table class="code-table"><tbody id="codeBody"></tbody></table>
+          </div>
+          <div class="editor-statusbar" id="editorStatusBar">
+            <div class="statusbar-group">
+              <span id="statusEngine"><span class="status-dot"></span>Loading Monaco...</span>
+              <span id="statusHint">Cmd/Ctrl+Click imports to jump</span>
+            </div>
+            <div class="statusbar-group">
+              <span id="statusCursor">Ln 1, Col 1</span>
+              <span>TypeScript</span>
+              <span>UTF-8</span>
+            </div>
           </div>
         </section>
       </main>
@@ -1231,14 +1355,23 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       var FILE_BY_PATH = {};
       FILES.forEach(function (f) { FILE_BY_PATH[f.path] = f; });
 
+      var savedFontSize = 13;
+      try {
+        var fsVal = parseInt(localStorage.getItem("wayfinder-explorer-fontsize") || "13", 10);
+        if (fsVal >= 10 && fsVal <= 22) savedFontSize = fsVal;
+      } catch (e) {}
+
       var state = {
         view: "explorer",
         category: "all",
         methodFilter: "ALL",
         query: "",
         selectedFile: null,
+        openTabs: [],
         highlightLine: null,
         wordWrap: "off",
+        minimap: true,
+        fontSize: savedFontSize,
         openDirs: {}
       };
 
@@ -1275,7 +1408,16 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       var elCodeBody = document.getElementById("codeBody");
       var elCodeScroll = document.getElementById("codeScroll");
       var elMonacoContainer = document.getElementById("monacoContainer");
+      var elEditorTabs = document.getElementById("editorTabs");
+      var elSidebar = document.getElementById("sidebar");
+      var elSidebarResizer = document.getElementById("sidebarResizer");
+      var elBtnFind = document.getElementById("btnFind");
       var elBtnWrap = document.getElementById("btnWrap");
+      var elBtnMinimap = document.getElementById("btnMinimap");
+      var elBtnFontDec = document.getElementById("btnFontDec");
+      var elBtnFontInc = document.getElementById("btnFontInc");
+      var elStatusEngine = document.getElementById("statusEngine");
+      var elStatusCursor = document.getElementById("statusCursor");
       var elRoutesToolbar = document.getElementById("routesToolbar");
       var elRoutesBody = document.getElementById("routesBody");
 
@@ -1558,7 +1700,77 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
       }
 
       function currentMonacoTheme() {
-        return (document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "vs-dark" : "vs";
+        return (document.documentElement.getAttribute("data-theme") || "light") === "dark"
+          ? "wayfinder-dark"
+          : "wayfinder-light";
+      }
+
+      function resolveRelativeImport(fromPath, spec) {
+        if (!spec || spec[0] !== ".") return null;
+        var baseParts = fromPath.split("/").slice(0, -1);
+        var relParts = spec.split("/");
+        for (var i = 0; i < relParts.length; i++) {
+          var p = relParts[i];
+          if (!p || p === ".") continue;
+          if (p === "..") {
+            baseParts.pop();
+          } else {
+            baseParts.push(p);
+          }
+        }
+        var base = baseParts.join("/");
+        var candidates = [base, base + ".ts", base + "/index.ts"];
+        for (var j = 0; j < candidates.length; j++) {
+          if (FILE_BY_PATH[candidates[j]]) return candidates[j];
+        }
+        return null;
+      }
+
+      function updateStatusEngine() {
+        if (!elStatusEngine) return;
+        if (monacoState === "ready") {
+          elStatusEngine.innerHTML = '<span class="status-dot ready"></span>Monaco Ready';
+        } else if (monacoState === "failed") {
+          elStatusEngine.innerHTML = '<span class="status-dot fallback"></span>Offline Viewer';
+        } else {
+          elStatusEngine.innerHTML = '<span class="status-dot"></span>Loading Monaco...';
+        }
+      }
+
+      function renderEditorTabs() {
+        if (state.openTabs.length === 0) {
+          elEditorTabs.classList.add("hidden");
+          elEditorTabs.innerHTML = "";
+          return;
+        }
+        elEditorTabs.classList.remove("hidden");
+        elEditorTabs.innerHTML = state.openTabs.map(function (fp) {
+          var f = FILE_BY_PATH[fp];
+          if (!f) return "";
+          var parts = fp.split("/");
+          var label = parts[parts.length - 1];
+          if (label === "index.ts" && parts.length > 1) {
+            label = parts[parts.length - 2] + "/index.ts";
+          }
+          var active = state.selectedFile === fp ? " active" : "";
+          return '<div class="editor-tab' + active + '" data-tab-file="' + escapeHTML(fp) + '" title="' + escapeHTML(fp) + '">' +
+            '<span class="cat-dot cat-' + f.category + '"></span>' +
+            '<span class="editor-tab-name">' + escapeHTML(label) + "</span>" +
+            '<button class="editor-tab-close" data-close-tab="' + escapeHTML(fp) + '" title="Close tab">&times;</button>' +
+          "</div>";
+        }).join("");
+      }
+
+      function closeTab(filePath) {
+        var idx = state.openTabs.indexOf(filePath);
+        if (idx === -1) return;
+        state.openTabs.splice(idx, 1);
+        if (state.selectedFile === filePath) {
+          var next = state.openTabs[idx] || state.openTabs[idx - 1] || null;
+          selectFile(next);
+        } else {
+          renderEditorTabs();
+        }
       }
 
       function initMonaco() {
@@ -1576,55 +1788,180 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         loader.async = true;
         loader.onerror = function () {
           monacoState = "failed";
+          updateStatusEngine();
         };
         loader.onload = function () {
           if (typeof window.require !== "function") {
             monacoState = "failed";
+            updateStatusEngine();
             return;
           }
           window.require.config({ paths: { vs: MONACO_CDN + "/vs" } });
           window.require(["vs/editor/editor.main"], function () {
             if (!window.monaco) {
               monacoState = "failed";
+              updateStatusEngine();
               return;
             }
-            window.monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
+            var m = window.monaco;
+
+            m.editor.defineTheme("wayfinder-light", {
+              base: "vs",
+              inherit: true,
+              rules: [],
+              colors: {
+                "editor.background": "#fafafa",
+                "editorGutter.background": "#fafafa",
+                "editor.lineHighlightBackground": "#0071e30f"
+              }
+            });
+            m.editor.defineTheme("wayfinder-dark", {
+              base: "vs-dark",
+              inherit: true,
+              rules: [],
+              colors: {
+                "editor.background": "#141416",
+                "editorGutter.background": "#141416",
+                "editor.lineHighlightBackground": "#2997ff18"
+              }
+            });
+
+            var tsDefaults = m.languages.typescript.typescriptDefaults;
+            tsDefaults.setCompilerOptions({
+              target: m.languages.typescript.ScriptTarget.ESNext,
+              module: m.languages.typescript.ModuleKind.ESNext,
+              moduleResolution: m.languages.typescript.ModuleResolutionKind.NodeJs,
+              allowNonTsExtensions: true,
+              noEmit: true,
+              esModuleInterop: true
+            });
+            tsDefaults.setDiagnosticsOptions({
               noSemanticValidation: true,
               noSyntaxValidation: false
             });
-            monacoEditor = window.monaco.editor.create(elMonacoContainer, {
+
+            // Make relative import paths clickable (Cmd/Ctrl+Click) across all generated files.
+            m.languages.registerLinkProvider("typescript", {
+              provideLinks: function (model) {
+                var curPath = model.uri.path.replace(/^\/+/, "");
+                var links = [];
+                var importRe = /(?:from|import)\s+['"](\.[^'"]+)['"]/g;
+                var lineCount = model.getLineCount();
+                for (var ln = 1; ln <= lineCount; ln++) {
+                  var line = model.getLineContent(ln);
+                  importRe.lastIndex = 0;
+                  var match;
+                  while ((match = importRe.exec(line)) !== null) {
+                    var spec = match[1];
+                    var resolved = resolveRelativeImport(curPath, spec);
+                    if (!resolved) continue;
+                    var specIdx = line.indexOf(spec, match.index);
+                    if (specIdx === -1) continue;
+                    links.push({
+                      range: new m.Range(ln, specIdx + 1, ln, specIdx + 1 + spec.length),
+                      tooltip: "Open " + resolved,
+                      url: "wayfinder://open/" + encodeURIComponent(resolved)
+                    });
+                  }
+                }
+                return { links: links };
+              },
+              resolveLink: function (link) {
+                return link;
+              }
+            });
+
+            // Intercept Go-to-Definition (F12 / Cmd+Click) and custom import links.
+            if (typeof m.editor.registerEditorOpener === "function") {
+              m.editor.registerEditorOpener({
+                openCodeEditor: function (_source, resource, selectionOrPosition) {
+                  var targetPath = resource.path.replace(/^\/+/, "");
+                  if (resource.scheme === "wayfinder") {
+                    targetPath = decodeURIComponent(resource.path.replace(/^\/+/, ""));
+                  }
+                  if (!FILE_BY_PATH[targetPath]) return false;
+                  var line = null;
+                  if (selectionOrPosition) {
+                    line = selectionOrPosition.startLineNumber || selectionOrPosition.lineNumber || null;
+                  }
+                  selectFile(targetPath, line);
+                  return true;
+                }
+              });
+            }
+
+            monacoEditor = m.editor.create(elMonacoContainer, {
               value: "",
               language: "typescript",
               theme: currentMonacoTheme(),
               readOnly: true,
               automaticLayout: true,
-              minimap: { enabled: true },
+              minimap: { enabled: state.minimap },
+              stickyScroll: { enabled: true },
               scrollBeyondLastLine: false,
               renderLineHighlight: "line",
-              fontSize: 13,
-              lineHeight: 21,
+              fontSize: state.fontSize,
+              lineHeight: Math.round(state.fontSize * 1.6),
               tabSize: 4,
               wordWrap: state.wordWrap,
               padding: { top: 12, bottom: 20 },
               smoothScrolling: true,
-              bracketPairColorization: { enabled: true }
+              bracketPairColorization: { enabled: true },
+              links: true,
+              folding: true,
+              guides: { indentation: true, bracketPairs: true }
             });
+
+            monacoEditor.onDidChangeCursorPosition(function (e) {
+              if (elStatusCursor && e.position) {
+                elStatusCursor.textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column;
+              }
+            });
+
             monacoEditor.onMouseDown(function (e) {
               if (
                 e.target &&
-                e.target.type === window.monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS &&
+                e.target.type === m.editor.MouseTargetType.GUTTER_LINE_NUMBERS &&
                 e.target.position &&
                 state.selectedFile
               ) {
                 selectFile(state.selectedFile, e.target.position.lineNumber);
               }
             });
+
+            // Intercept clicks on our custom wayfinder:// links.
+            var origOpener = monacoEditor.getContribution("editor.linkDetector");
+            if (origOpener && origOpener.openerService && typeof origOpener.openerService.open === "function") {
+              var prevOpen = origOpener.openerService.open.bind(origOpener.openerService);
+              origOpener.openerService.open = function (target) {
+                var targetStr = String(target || "");
+                if (targetStr.indexOf("wayfinder://open/") === 0) {
+                  var fp = decodeURIComponent(targetStr.slice("wayfinder://open/".length));
+                  if (FILE_BY_PATH[fp]) {
+                    selectFile(fp);
+                    return Promise.resolve(true);
+                  }
+                }
+                return prevOpen(target);
+              };
+            }
+
+            // Defer indexing all generated files into TypeScript extraLibs for rich hover types.
+            setTimeout(function () {
+              var libs = FILES.map(function (f) {
+                return { content: f.content, filePath: "file:///" + f.path };
+              });
+              tsDefaults.setExtraLibs(libs);
+            }, 250);
+
             monacoState = "ready";
+            updateStatusEngine();
             if (state.view === "explorer" && state.selectedFile) {
               renderFileViewer();
             }
           }, function () {
             monacoState = "failed";
+            updateStatusEngine();
           });
         };
         document.head.appendChild(loader);
@@ -1641,6 +1978,7 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
 
         elOverviewPane.classList.add("hidden");
         elFileViewerPane.classList.remove("hidden");
+        renderEditorTabs();
 
         elViewerBadge.className = "badge badge-" + file.category;
         elViewerBadge.textContent = file.category;
@@ -1819,6 +2157,9 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         state.selectedFile = FILE_BY_PATH[filePath] ? filePath : null;
         state.highlightLine = line || null;
         if (state.selectedFile) {
+          if (state.openTabs.indexOf(state.selectedFile) === -1) {
+            state.openTabs.push(state.selectedFile);
+          }
           expandAncestors(state.selectedFile);
           var hash = "#file=" + encodeURIComponent(state.selectedFile);
           if (line) hash += "&L=" + line;
@@ -1877,6 +2218,17 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         }
       });
 
+      elBtnFind.addEventListener("click", function () {
+        if (monacoState === "ready" && monacoEditor) {
+          monacoEditor.focus();
+          var act = monacoEditor.getAction("actions.find");
+          if (act) act.run();
+        } else {
+          elSearch.focus();
+          elSearch.select();
+        }
+      });
+
       elBtnWrap.addEventListener("click", function () {
         state.wordWrap = state.wordWrap === "on" ? "off" : "on";
         elBtnWrap.classList.toggle("active", state.wordWrap === "on");
@@ -1886,6 +2238,74 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           elCodeScroll.classList.toggle("wrap", state.wordWrap === "on");
         }
       });
+
+      elBtnMinimap.addEventListener("click", function () {
+        state.minimap = !state.minimap;
+        elBtnMinimap.classList.toggle("active", state.minimap);
+        if (monacoState === "ready" && monacoEditor) {
+          monacoEditor.updateOptions({ minimap: { enabled: state.minimap } });
+        }
+      });
+
+      function setEditorFontSize(nextSize) {
+        state.fontSize = Math.max(10, Math.min(22, nextSize));
+        try { localStorage.setItem("wayfinder-explorer-fontsize", String(state.fontSize)); } catch (e) {}
+        if (monacoState === "ready" && monacoEditor) {
+          monacoEditor.updateOptions({
+            fontSize: state.fontSize,
+            lineHeight: Math.round(state.fontSize * 1.6)
+          });
+        }
+        elCodeBody.style.fontSize = state.fontSize + "px";
+      }
+
+      elBtnFontDec.addEventListener("click", function () { setEditorFontSize(state.fontSize - 1); });
+      elBtnFontInc.addEventListener("click", function () { setEditorFontSize(state.fontSize + 1); });
+
+      elEditorTabs.addEventListener("click", function (e) {
+        var closeBtn = e.target.closest("[data-close-tab]");
+        if (closeBtn) {
+          e.stopPropagation();
+          closeTab(closeBtn.getAttribute("data-close-tab"));
+          return;
+        }
+        var tab = e.target.closest("[data-tab-file]");
+        if (tab) {
+          selectFile(tab.getAttribute("data-tab-file"));
+        }
+      });
+
+      elEditorTabs.addEventListener("auxclick", function (e) {
+        if (e.button !== 1) return;
+        var tab = e.target.closest("[data-tab-file]");
+        if (tab) {
+          e.preventDefault();
+          closeTab(tab.getAttribute("data-tab-file"));
+        }
+      });
+
+      // Resizable sidebar drag handle.
+      (function () {
+        var dragging = false;
+        elSidebarResizer.addEventListener("mousedown", function (e) {
+          e.preventDefault();
+          dragging = true;
+          elSidebarResizer.classList.add("dragging");
+          document.body.style.cursor = "col-resize";
+        });
+        document.addEventListener("mousemove", function (e) {
+          if (!dragging) return;
+          var w = Math.max(200, Math.min(560, e.clientX));
+          elSidebar.style.width = w + "px";
+          if (monacoState === "ready" && monacoEditor) monacoEditor.layout();
+        });
+        document.addEventListener("mouseup", function () {
+          if (!dragging) return;
+          dragging = false;
+          elSidebarResizer.classList.remove("dragging");
+          document.body.style.cursor = "";
+        });
+      })();
 
       elSearch.addEventListener("input", function () {
         state.query = elSearch.value;
@@ -1993,6 +2413,7 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           if (fp && FILE_BY_PATH[fp]) {
             state.selectedFile = fp;
             state.highlightLine = ln > 0 ? ln : null;
+            if (state.openTabs.indexOf(fp) === -1) state.openTabs.push(fp);
             expandAncestors(fp);
           }
         }
