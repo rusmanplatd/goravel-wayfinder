@@ -20,6 +20,7 @@
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
 - **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
+- **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` to browse generated files, exported symbols, and routes with search, syntax highlighting, copy-import helpers, and light/dark themes
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
 
@@ -52,6 +53,7 @@ go run . artisan wayfinder:generate
 | `--skip-schemas` | Skip generating Zod validation schemas (`schemas/`) for models and `FormRequest`s |
 | `--with-form` | Generate `.form` HTML form helper variants |
 | `--with-http` | Generate `.fetch` HTTP client helper variants |
+| `--with-docs` | Generate a self-contained interactive HTML file explorer (`wayfinder/explorer.html`) |
 
 ### Generated Output Structure
 
@@ -59,7 +61,8 @@ go run . artisan wayfinder:generate
 resources/js/
 ├── wayfinder/
 │   ├── index.ts          # Core types & runtime helpers
-│   └── http.ts           # Fetch-based HTTP client runtime
+│   ├── http.ts           # Fetch-based HTTP client runtime
+│   └── explorer.html     # Interactive generated file explorer (--with-docs)
 ├── actions/
 │   ├── index.ts
 │   └── app/http/controllers/
@@ -231,6 +234,7 @@ export default defineConfig({
             path: 'resources/js',
             formVariants: true,
             httpClient: true,
+            docs: true,
             // command: 'go run . artisan wayfinder:generate',
             // patterns: ['routes/**/*.go', 'app/http/controllers/**/*.go'],
         }),

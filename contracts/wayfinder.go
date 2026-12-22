@@ -10,6 +10,7 @@ type GenerateOptions struct {
 	SkipSchemas    *bool
 	WithForm       *bool
 	WithHttp       *bool
+	WithDocs       *bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string
@@ -23,6 +24,7 @@ type GenerateResult struct {
 	RoutesCount    int
 	TypesCount     int
 	SchemasCount   int
+	DocsPath       string
 	GeneratedFiles []string
 }
 

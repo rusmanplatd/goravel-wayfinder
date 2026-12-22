@@ -814,6 +814,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
               <tr><td><code>--skip-schemas</code></td><td>Skip generating Zod validation schemas (<code>schemas/</code>) for models and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>--with-form</code></td><td>Generate <code>.form</code> HTML form helper variants with automatic <code>_method</code> spoofing.</td></tr>
               <tr><td><code>--with-http</code></td><td>Generate <code>.fetch</code> HTTP client helper variants on actions and named routes.</td></tr>
+              <tr><td><code>--with-docs</code></td><td>Generate a self-contained interactive HTML file explorer (<code>wayfinder/explorer.html</code>) for browsing generated files, exports, and routes.</td></tr>
             </tbody>
           </table>
         </div>
@@ -825,7 +826,8 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
           <pre><code class="language-plaintext">resources/js/
 ├── wayfinder/
 │   ├── index.ts          # Core types, query serializer &amp; URL default helpers
-│   └── http.ts           # Fetch-based HTTP client runtime &amp; HttpError
+│   ├── http.ts           # Fetch-based HTTP client runtime &amp; HttpError
+│   └── explorer.html     # Interactive generated file explorer (--with-docs)
 ├── actions/
 │   ├── index.ts
 │   └── app/http/controllers/
@@ -1241,6 +1243,7 @@ export default defineConfig({
       path: 'resources/js',
       formVariants: true,
       httpClient: true,
+      docs: true,
     }),
   ],
 });</code></pre>
@@ -1260,6 +1263,7 @@ export default defineConfig({
               <tr><td><code>types</code></td><td><code>true</code></td><td>Set to <code>false</code> to pass <code>--skip-types</code>.</td></tr>
               <tr><td><code>formVariants</code></td><td><code>false</code></td><td>Set to <code>true</code> to pass <code>--with-form</code>.</td></tr>
               <tr><td><code>httpClient</code></td><td><code>false</code></td><td>Set to <code>true</code> to pass <code>--with-http</code>.</td></tr>
+              <tr><td><code>docs</code></td><td><code>false</code></td><td>Set to <code>true</code> to pass <code>--with-docs</code>.</td></tr>
               <tr><td><code>patterns</code></td><td><code>["routes/**/*.go", "app/http/**/*.go", "app/models/**/*.go", "modules/**/*.go"]</code></td><td>Glob patterns watched during <code>vite dev</code>.</td></tr>
               <tr><td><code>debounce</code></td><td><code>150</code></td><td>Debounce delay in milliseconds before regenerating on file change.</td></tr>
             </tbody>
@@ -1283,6 +1287,7 @@ export default defineConfig({
               <tr><td><code>wayfinder.skip_schemas</code></td><td><code>false</code></td><td>Skip generating Zod validation schemas under <code>schemas/</code> for models and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>wayfinder.with_form</code></td><td><code>false</code></td><td>Generate <code>.form</code> HTML form helpers with method spoofing.</td></tr>
               <tr><td><code>wayfinder.with_http</code></td><td><code>false</code></td><td>Generate <code>.fetch</code> HTTP client helpers on actions and named routes.</td></tr>
+              <tr><td><code>wayfinder.with_docs</code></td><td><code>false</code></td><td>Generate a self-contained interactive HTML file explorer at <code>wayfinder/explorer.html</code>.</td></tr>
               <tr><td><code>wayfinder.type_paths</code></td><td><code>["app/models", "app/http/requests", "app/http/responses", "modules/*/models", "modules/*/http/requests", "modules/*/http/responses"]</code></td><td>Local directories, <code>filepath.Glob</code> patterns, or external Go module package paths (supports <code>/...</code> recursive wildcards) scanned for exported structs, enums, and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>wayfinder.module_prefix</code></td><td><code>""</code> (auto from <code>go.mod</code>)</td><td>Go module path stripped from controller package paths and matched for cross-package type imports.</td></tr>
               <tr><td><code>wayfinder.ignore_prefixes</code></td><td><code>[]string{}</code></td><td>URI path prefixes excluded from route/action generation (e.g. <code>"/swagger"</code>, <code>"/_debug"</code>).</td></tr>

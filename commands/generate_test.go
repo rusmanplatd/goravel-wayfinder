@@ -55,6 +55,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 			RoutesCount:    8,
 			TypesCount:     12,
 			SchemasCount:   9,
+			DocsPath:       "resources/inertia/wayfinder/explorer.html",
 			GeneratedFiles: []string{"a.ts", "b.ts"},
 		},
 	}
@@ -65,7 +66,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 
 	assert.Equal(t, "wayfinder:generate", cmd.Signature())
 	assert.Equal(t, "wayfinder", cmd.Extend().Category)
-	assert.Len(t, cmd.Extend().Flags, 7)
+	assert.Len(t, cmd.Extend().Flags, 8)
 
 	ctx := &mockConsoleContext{
 		stringOpts: map[string]string{
@@ -77,6 +78,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 			"skip-schemas": true,
 			"with-form":    true,
 			"with-http":    true,
+			"with-docs":    true,
 		},
 	}
 
@@ -94,5 +96,8 @@ func TestGenerateCommandHandle(t *testing.T) {
 	assert.True(t, *wf.gotOpts.WithForm)
 	require.NotNil(t, wf.gotOpts.WithHttp)
 	assert.True(t, *wf.gotOpts.WithHttp)
+	require.NotNil(t, wf.gotOpts.WithDocs)
+	assert.True(t, *wf.gotOpts.WithDocs)
 	assert.Contains(t, ctx.successMsg, "5 actions, 8 named routes, 12 types, and 9 schemas")
+	assert.Contains(t, ctx.successMsg, "explorer: resources/inertia/wayfinder/explorer.html")
 }

@@ -28,6 +28,9 @@ func init() {
 		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes.
 		"with_http": true,
 
+		// Generate an interactive HTML file explorer at <path>/wayfinder/explorer.html.
+		"with_docs": true,
+
 		// Go source directories, globs, or external Go module package paths (supports "..." suffix)
 		// to scan for exported structs, enums, and FormRequests.
 		// Example external package: "github.com/acme/goravel-billing/models"

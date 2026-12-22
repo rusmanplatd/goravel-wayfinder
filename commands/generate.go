@@ -60,6 +60,10 @@ func (g *Generate) Extend() command.Extend {
 				Name:  "with-http",
 				Usage: "Generate fetch-based HTTP client helpers (.fetch)",
 			},
+			&command.BoolFlag{
+				Name:  "with-docs",
+				Usage: "Generate an interactive HTML file explorer for generated definitions (wayfinder/explorer.html)",
+			},
 		},
 	}
 }
@@ -100,6 +104,10 @@ func (g *Generate) Handle(ctx console.Context) error {
 		v := true
 		opts.WithHttp = &v
 	}
+	if ctx.OptionBool("with-docs") {
+		v := true
+		opts.WithDocs = &v
+	}
 
 	result, err := wf.Generate(opts)
 	if err != nil {
@@ -107,7 +115,7 @@ func (g *Generate) Handle(ctx console.Context) error {
 		return err
 	}
 
-	ctx.Success(fmt.Sprintf(
+	msg := fmt.Sprintf(
 		"Wayfinder generated %d actions, %d named routes, %d types, and %d schemas in %s (%d files)",
 		result.ActionsCount,
 		result.RoutesCount,
@@ -115,7 +123,11 @@ func (g *Generate) Handle(ctx console.Context) error {
 		result.SchemasCount,
 		result.OutputPath,
 		len(result.GeneratedFiles),
-	))
+	)
+	if result.DocsPath != "" {
+		msg += fmt.Sprintf(" — explorer: %s", result.DocsPath)
+	}
+	ctx.Success(msg)
 
 	return nil
 }

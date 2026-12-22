@@ -33,6 +33,7 @@ type resolvedOptions struct {
 	SkipSchemas    bool
 	WithForm       bool
 	WithHttp       bool
+	WithDocs       bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string
@@ -155,12 +156,39 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 
 	sort.Strings(generatedFiles)
 
+	// 5. Generate interactive HTML file explorer (wayfinder/explorer.html) if requested.
+	docsPath := ""
+	if resolved.WithDocs {
+		var err error
+		docsPath, err = generateExplorerDocs(explorerInput{
+			OutputPath:     outputPath,
+			WayfinderDir:   wayfinderDir,
+			ModulePrefix:   resolved.ModulePrefix,
+			WithForm:       resolved.WithForm,
+			WithHttp:       resolved.WithHttp,
+			SkipActions:    resolved.SkipActions,
+			SkipRoutes:     resolved.SkipRoutes,
+			ActionsCount:   actionsCount,
+			RoutesCount:    routesCount,
+			TypesCount:     typesCount,
+			SchemasCount:   schemasCount,
+			GeneratedFiles: generatedFiles,
+			Routes:         routes,
+		})
+		if err != nil {
+			return nil, err
+		}
+		generatedFiles = append(generatedFiles, docsPath)
+		sort.Strings(generatedFiles)
+	}
+
 	return &contracts.GenerateResult{
 		OutputPath:     outputPath,
 		ActionsCount:   actionsCount,
 		RoutesCount:    routesCount,
 		TypesCount:     typesCount,
 		SchemasCount:   schemasCount,
+		DocsPath:       docsPath,
 		GeneratedFiles: generatedFiles,
 	}, nil
 }
@@ -180,6 +208,7 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		res.SkipSchemas = w.config.GetBool("wayfinder.skip_schemas", false)
 		res.WithForm = w.config.GetBool("wayfinder.with_form", false)
 		res.WithHttp = w.config.GetBool("wayfinder.with_http", false)
+		res.WithDocs = w.config.GetBool("wayfinder.with_docs", false)
 		res.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
 		if prefixes, ok := w.config.Get("wayfinder.ignore_prefixes").([]string); ok {
 			res.IgnorePrefixes = prefixes
@@ -213,6 +242,9 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOp
 		}
 		if opt.WithHttp != nil {
 			res.WithHttp = *opt.WithHttp
+		}
+		if opt.WithDocs != nil {
+			res.WithDocs = *opt.WithDocs
 		}
 		if opt.ModulePrefix != "" {
 			res.ModulePrefix = opt.ModulePrefix

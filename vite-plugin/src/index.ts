@@ -45,6 +45,12 @@ export interface WayfinderOptions {
     httpClient?: boolean;
 
     /**
+     * Whether to generate the interactive HTML file explorer (`wayfinder/explorer.html`).
+     * @default true
+     */
+    docs?: boolean;
+
+    /**
      * File glob patterns watched during Vite dev server mode.
      * @default ["routes/**\/*.go", "app/http/**\/*.go", "app/models/**\/*.go", "modules/**\/*.go"]
      */
@@ -106,6 +112,9 @@ export function buildCommandString(options: WayfinderOptions = {}): string {
     }
     if (options.httpClient === true) {
         flags.push('--with-http');
+    }
+    if (options.docs === true) {
+        flags.push('--with-docs');
     }
 
     return flags.length > 0 ? `${base} ${flags.join(' ')}` : base;

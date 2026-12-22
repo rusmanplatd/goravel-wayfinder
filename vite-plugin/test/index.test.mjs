@@ -18,7 +18,7 @@ describe('buildCommandString', () => {
         );
     });
 
-    it('appends path, skip, form, and http flags when configured', () => {
+    it('appends path, skip, form, http, and docs flags when configured', () => {
         assert.equal(
             buildCommandString({
                 path: 'resources/inertia',
@@ -27,8 +27,9 @@ describe('buildCommandString', () => {
                 types: false,
                 formVariants: true,
                 httpClient: true,
+                docs: true,
             }),
-            'go run . artisan wayfinder:generate --path=resources/inertia --skip-routes --skip-actions --skip-types --with-form --with-http',
+            'go run . artisan wayfinder:generate --path=resources/inertia --skip-routes --skip-actions --skip-types --with-form --with-http --with-docs',
         );
     });
 
