@@ -28,7 +28,9 @@ func init() {
 		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes.
 		"with_http": true,
 
-		// Go source directories (or glob patterns) to scan for exported structs & enums.
+		// Go source directories, globs, or external Go module package paths (supports "..." suffix)
+		// to scan for exported structs, enums, and FormRequests.
+		// Example external package: "github.com/acme/goravel-billing/models"
 		"type_paths": []string{
 			"app/models",
 			"app/http/requests",

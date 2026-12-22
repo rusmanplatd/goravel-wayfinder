@@ -14,6 +14,8 @@
 
 - **Type-safe controller actions & named routes** generated directly from `facades.Route().GetRoutes()`
 - **TypeScript types for Go models, HTTP requests, HTTP responses, and enums** scanned from your Go source (`app/models`, `app/http/requests`, `app/http/responses`, `modules/*/models`, etc.) with cross-package `import type` resolution and generic support
+- **Zod validation schemas (`schemas/`)** generated automatically for all models and Goravel `FormRequest` structs (parsing `Rules()`, enums, embeds, wildcards like `tags.*`, and nested rules like `items.*.name`)
+- **External Goravel package scanning** — add Go module package paths (including globs and `/...` wildcards) to `type_paths` to scan types, Zod schemas, and controller handlers from other Go modules via `go list -m`
 - **Zero-friction Inertia.js integration** (`<Link>`, `router.visit()`, `useForm().submit()`)
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
@@ -47,6 +49,7 @@ go run . artisan wayfinder:generate
 | `--skip-actions` | Skip generating controller action files (`actions/`) |
 | `--skip-routes` | Skip generating named route files (`routes/`) |
 | `--skip-types` | Skip generating TypeScript types (`types/`) for models, requests, and responses |
+| `--skip-schemas` | Skip generating Zod validation schemas (`schemas/`) for models and `FormRequest`s |
 | `--with-form` | Generate `.form` HTML form helper variants |
 | `--with-http` | Generate `.fetch` HTTP client helper variants |
 
@@ -73,6 +76,12 @@ resources/js/
         └── http/
             ├── requests/index.ts
             └── responses/index.ts
+└── schemas/
+    ├── index.ts
+    └── app/
+        ├── models/index.ts
+        └── http/
+            └── requests/index.ts
 ```
 
 ## Frontend Usage
@@ -171,6 +180,42 @@ const post = await show.fetch(1, { query: { include: 'author' } });
 const created = await store.fetch({ body: { title: 'Hello' } });
 await update.fetch.patch(1, { body: { title: 'Updated' } });
 ```
+
+### Zod Validation Schemas (`schemas/`)
+
+Unless `--skip-schemas` is set, Wayfinder generates Zod validation schemas under `schemas/` for all models, all `FormRequest` structs (any struct implementing `Rules(...) map[string]any`), and any scanned packages they reference:
+
+```ts
+import { UserSchema } from '@/schemas/app/models';
+import { CreateUserRequestSchema } from '@/schemas/app/http/requests';
+
+const parsed = CreateUserRequestSchema.safeParse(formData);
+```
+
+- **Models & Enums:** Mirrors `json`/`form` tags, `omitempty`, pointer nullability, embedded `orm.Model` / `orm.Timestamps` / `orm.SoftDeletes` / `gorm.Model`, `z.enum(...)` / `z.union([z.literal(...)])`, and cross-package schema imports in topological declaration order.
+- **`FormRequest` Rules:** Parses `Rules()` literals (pipe strings, raw regex, and `[]string`/`[]any` slices) including `required`, `sometimes`, `optional`, `nullable`, `string`, `int`/`integer`, `uint`, `numeric`/`float`/`number`, `bool`, `map`, `email`, `url`, `uuid`, `ip`/`ipv4`/`ipv6`, `alpha`/`alpha_num`/`alpha_dash`, `min`, `max`, `size`/`len`, `between`, `gt`/`gte`/`lt`/`lte`, `starts_with`, `ends_with`, `regex`, `in`, `not_in`, wildcard array rules (`tags.*`), nested object-array rules (`items.*.name`), and rule-only keys.
+- **Standalone from `types/`:** Running with `--skip-types` still scans and generates `schemas/`.
+
+### Scanning External Goravel Packages
+
+You can scan types, Zod schemas, and controller handlers from other Go/Goravel packages listed in `go.mod` (including `replace` directives, `go.work`, and `GOMODCACHE`) by adding their module package paths to `type_paths` in `config/wayfinder.go`:
+
+```go
+"type_paths": []string{
+    "app/models",
+    "app/http/requests",
+    "app/http/responses",
+    "modules/*/models",
+    "modules/*/http/requests",
+    "modules/*/http/responses",
+    "github.com/acme/goravel-billing/models",
+    "github.com/acme/goravel-billing/http/requests",
+    // or recursive:
+    // "github.com/acme/goravel-billing/...",
+},
+```
+
+External package outputs are placed under `types/<module>/<subpath>/` and `schemas/<module>/<subpath>/` with working cross-package imports.
 
 ## Companion Vite Plugin
 

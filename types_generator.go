@@ -92,9 +92,8 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	pkgsByImport := make(map[string]*scannedPackage, len(dirs))
 	var pkgs []*scannedPackage
 
-	for _, relDir := range dirs {
-		absDir := filepath.Join(rootDir, relDir)
-		pkg, err := parseGoPackageDir(absDir, relDir, typesDir, modulePrefix)
+	for _, dir := range dirs {
+		pkg, err := parseGoPackageDir(dir, typesDir, modulePrefix)
 		if err != nil {
 			return nil, 0, nil, err
 		}
@@ -205,9 +204,20 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	return generatedFiles, totalTypes, pkgsByImport, nil
 }
 
-func discoverTypeDirs(rootDir string, patterns []string) []string {
+func discoverTypeDirs(rootDir string, patterns []string) []discoveredTypeDir {
 	seen := make(map[string]bool)
-	var result []string
+	var result []discoveredTypeDir
+	var modules map[string]string
+	modulesLoaded := false
+
+	add := func(d discoveredTypeDir) {
+		key := filepath.Clean(d.absDir) + "|" + d.relDir
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		result = append(result, d)
+	}
 
 	for _, rawPat := range patterns {
 		pat := strings.TrimSpace(rawPat)
@@ -215,40 +225,54 @@ func discoverTypeDirs(rootDir string, patterns []string) []string {
 			continue
 		}
 
-		fullPat := pat
-		if !filepath.IsAbs(pat) {
-			fullPat = filepath.Join(rootDir, pat)
+		// Try local filesystem glob first unless the pattern explicitly uses a Go "..." wildcard.
+		matchedLocal := false
+		if !strings.HasSuffix(filepath.ToSlash(pat), "/...") {
+			fullPat := pat
+			if !filepath.IsAbs(pat) {
+				fullPat = filepath.Join(rootDir, pat)
+			}
+			if matches, err := filepath.Glob(fullPat); err == nil {
+				for _, match := range matches {
+					info, err := os.Stat(match)
+					if err != nil || !info.IsDir() {
+						continue
+					}
+					rel, err := filepath.Rel(rootDir, match)
+					if err != nil {
+						continue
+					}
+					rel = filepath.ToSlash(filepath.Clean(rel))
+					if rel == "." || strings.HasPrefix(rel, "..") {
+						continue
+					}
+					add(discoveredTypeDir{absDir: match, relDir: rel})
+					matchedLocal = true
+				}
+			}
 		}
 
-		matches, err := filepath.Glob(fullPat)
-		if err != nil {
-			continue
-		}
-		for _, match := range matches {
-			info, err := os.Stat(match)
-			if err != nil || !info.IsDir() {
-				continue
+		// Fallback: resolve external Go module package path (supports globs and "/...").
+		if !matchedLocal && !filepath.IsAbs(pat) && !strings.HasPrefix(pat, ".") {
+			if !modulesLoaded {
+				modules = loadGoModules(rootDir)
+				modulesLoaded = true
 			}
-			rel, err := filepath.Rel(rootDir, match)
-			if err != nil {
-				continue
-			}
-			rel = filepath.ToSlash(filepath.Clean(rel))
-			if rel == "." || strings.HasPrefix(rel, "..") {
-				continue
-			}
-			if !seen[rel] {
-				seen[rel] = true
-				result = append(result, rel)
+			for _, d := range expandModulePattern(pat, modules) {
+				add(d)
 			}
 		}
 	}
 
-	sort.Strings(result)
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].relDir < result[j].relDir
+	})
 	return result
 }
 
-func parseGoPackageDir(absDir, relDir, typesDir, modulePrefix string) (*scannedPackage, error) {
+func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*scannedPackage, error) {
+	absDir := dir.absDir
+	relDir := dir.relDir
 	entries, err := os.ReadDir(absDir)
 	if err != nil {
 		return nil, fmt.Errorf("wayfinder: failed to read type dir %s: %w", absDir, err)
@@ -270,9 +294,12 @@ func parseGoPackageDir(absDir, relDir, typesDir, modulePrefix string) (*scannedP
 	}
 	sort.Strings(goFiles)
 
-	importPath := relDir
-	if prefix := strings.Trim(strings.TrimSpace(modulePrefix), "/"); prefix != "" {
-		importPath = prefix + "/" + relDir
+	importPath := dir.importPath
+	if importPath == "" {
+		importPath = relDir
+		if prefix := strings.Trim(strings.TrimSpace(modulePrefix), "/"); prefix != "" {
+			importPath = prefix + "/" + relDir
+		}
 	}
 
 	pkg := &scannedPackage{

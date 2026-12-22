@@ -173,9 +173,8 @@ func generateSchemas(
 			return nil, 0, nil
 		}
 		pkgsByImport = make(map[string]*scannedPackage, len(dirs))
-		for _, relDir := range dirs {
-			absDir := filepath.Join(rootDir, relDir)
-			pkg, err := parseGoPackageDir(absDir, relDir, typesDir, modulePrefix)
+		for _, dir := range dirs {
+			pkg, err := parseGoPackageDir(dir, typesDir, modulePrefix)
 			if err != nil {
 				return nil, 0, err
 			}

@@ -692,6 +692,8 @@
         <div class="nav-title">Go Type Generation</div>
         <ul class="nav-list">
           <li><a href="#types-generation">Models, Requests &amp; Enums</a></li>
+          <li><a href="#zod-schemas">Zod Validation Schemas</a></li>
+          <li><a href="#external-packages">External Goravel Packages</a></li>
           <li><a href="#type-mappings">Go-to-TypeScript Mappings</a></li>
         </ul>
       </div>
@@ -729,6 +731,14 @@
           <div class="card">
             <h4>Go Struct &amp; Enum Types</h4>
             <p>Scans Go models, HTTP requests, responses, and <code>const</code> enums into TypeScript interfaces and literal unions with cross-package imports and generics.</p>
+          </div>
+          <div class="card">
+            <h4>Zod Validation Schemas</h4>
+            <p>Generates <code>schemas/</code> with Zod validators for all models and Goravel <code>FormRequest</code> structs, parsing <code>Rules()</code> including wildcards and nested array rules.</p>
+          </div>
+          <div class="card">
+            <h4>External Package Scanning</h4>
+            <p>Resolves external Go/Goravel modules from <code>go.mod</code> (including <code>replace</code> directives and <code>go.work</code>) via <code>type_paths</code> for types, schemas, and controller inference.</p>
           </div>
           <div class="card">
             <h4>Full Goravel Routing</h4>
@@ -801,6 +811,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
               <tr><td><code>--skip-actions</code></td><td>Skip generating controller action files (<code>actions/</code>).</td></tr>
               <tr><td><code>--skip-routes</code></td><td>Skip generating named route files (<code>routes/</code>).</td></tr>
               <tr><td><code>--skip-types</code></td><td>Skip generating TypeScript types (<code>types/</code>) for models, requests, and responses.</td></tr>
+              <tr><td><code>--skip-schemas</code></td><td>Skip generating Zod validation schemas (<code>schemas/</code>) for models and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>--with-form</code></td><td>Generate <code>.form</code> HTML form helper variants with automatic <code>_method</code> spoofing.</td></tr>
               <tr><td><code>--with-http</code></td><td>Generate <code>.fetch</code> HTTP client helper variants on actions and named routes.</td></tr>
             </tbody>
@@ -808,7 +819,7 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
         </div>
 
         <h3>Generated Directory Layout</h3>
-        <p>Wayfinder only cleans and manages its four subdirectories (<code>wayfinder/</code>, <code>actions/</code>, <code>routes/</code>, and <code>types/</code>), leaving the rest of <code>resources/js</code> untouched:</p>
+        <p>Wayfinder only cleans and manages its five subdirectories (<code>wayfinder/</code>, <code>actions/</code>, <code>routes/</code>, <code>types/</code>, and <code>schemas/</code>), leaving the rest of <code>resources/js</code> untouched:</p>
         <div class="code-wrap">
           <button class="copy-btn" data-copy>Copy</button>
           <pre><code class="language-plaintext">resources/js/
@@ -824,13 +835,19 @@ go run . artisan vendor:publish --package=github.com/rusmanplatd/goravel-wayfind
 │   ├── index.ts
 │   └── posts/
 │       └── index.ts
-└── types/
+├── types/
+│   ├── index.ts
+│   └── app/
+│       ├── models/index.ts
+│       └── http/
+│           ├── requests/index.ts
+│           └── responses/index.ts
+└── schemas/
     ├── index.ts
     └── app/
         ├── models/index.ts
         └── http/
-            ├── requests/index.ts
-            └── responses/index.ts</code></pre>
+            └── requests/index.ts</code></pre>
         </div>
       </section>
 
@@ -1130,6 +1147,57 @@ export type PostStatus = 'draft' | 'published'</code></pre>
         </ul>
       </section>
 
+      <section id="zod-schemas">
+        <h2>Zod Validation Schemas</h2>
+        <p>Unless <code>--skip-schemas</code> is set, Wayfinder generates Zod validation schemas under <code>schemas/</code> (mirroring <code>types/</code>) for all <code>models</code> packages, all <code>FormRequest</code> structs (any struct implementing <code>Rules(...) map[string]any</code>), and any scanned packages they reference. Keeping schemas in a separate directory ensures <code>types/</code> stays zero-dependency.</p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code class="language-typescript">import { UserSchema } from '@/schemas/app/models';
+import { CreateUserRequestSchema } from '@/schemas/app/http/requests';
+
+const result = CreateUserRequestSchema.safeParse({
+  name: 'Ada',
+  email: 'ada@example.com',
+  tags: ['go', 'goravel'],
+});
+
+if (!result.success) {
+  console.log(result.error.flatten());
+}</code></pre>
+        </div>
+
+        <ul>
+          <li><strong>Models &amp; Enums:</strong> Mirrors <code>json</code>/<code>form</code> tags, <code>omitempty</code>, pointer nullability, embedded <code>orm.Model</code> / <code>orm.Timestamps</code> / <code>orm.SoftDeletes</code> / <code>gorm.Model</code>, <code>z.enum(...)</code> / <code>z.union([z.literal(...)])</code>, generics (<code>create&lt;Name&gt;Schema</code>), and cross-package schema imports in topological declaration order.</li>
+          <li><strong><code>FormRequest</code> Rules:</strong> Parses <code>Rules()</code> AST literals (pipe-delimited strings, raw regex strings, and <code>[]string</code>/<code>[]any</code> slices) including <code>required</code>, <code>sometimes</code>, <code>optional</code>, <code>nullable</code>, <code>string</code>, <code>int</code>/<code>integer</code>, <code>uint</code>, <code>numeric</code>/<code>float</code>/<code>number</code>, <code>bool</code>, <code>map</code>, <code>email</code>, <code>url</code>, <code>uuid</code>, <code>ip</code>/<code>ipv4</code>/<code>ipv6</code>, <code>alpha</code>/<code>alpha_num</code>/<code>alpha_dash</code>, <code>min</code>, <code>max</code>, <code>size</code>/<code>len</code>, <code>between</code>, <code>gt</code>/<code>gte</code>/<code>lt</code>/<code>lte</code>, <code>starts_with</code>, <code>ends_with</code>, <code>regex</code>, <code>in</code>, and <code>not_in</code>.</li>
+          <li><strong>Wildcards &amp; Nested Rules:</strong> Applies array element rules (<code>tags.*</code>, <code>scores.*</code>) directly inside <code>z.array(...)</code>, nested object-array rules (<code>items.*.name</code>) via <code>.extend(...)</code>, and emits top-level rule keys not present as struct fields.</li>
+          <li><strong>Independent of <code>--skip-types</code>:</strong> Passing <code>--skip-types</code> still scans and generates <code>schemas/</code>.</li>
+        </ul>
+      </section>
+
+      <section id="external-packages">
+        <h2>Scanning External Goravel Packages</h2>
+        <p>Wayfinder can also scan models, <code>FormRequest</code>s, responses, types, and controllers from other Go/Goravel packages listed in your <code>go.mod</code> (honoring <code>replace</code> directives, <code>go.work</code>, and <code>GOMODCACHE</code>). Add external module package paths directly to <code>type_paths</code> in <code>config/wayfinder.go</code>:</p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy>Copy</button>
+          <pre><code class="language-go">"type_paths": []string{
+    "app/models",
+    "app/http/requests",
+    "app/http/responses",
+    "modules/*/models",
+    "modules/*/http/requests",
+    "modules/*/http/responses",
+    "github.com/acme/goravel-billing/models",
+    "github.com/acme/goravel-billing/http/requests",
+    // Or scan recursively (skips .git, vendor, node_modules, testdata):
+    // "github.com/acme/goravel-billing/...",
+},</code></pre>
+        </div>
+
+        <p>External package outputs are written under <code>types/&lt;module&gt;/&lt;subpath&gt;/</code> and <code>schemas/&lt;module&gt;/&lt;subpath&gt;/</code> with automatic cross-package imports. Route handlers pointing to controllers inside external modules also automatically resolve request/response types.</p>
+      </section>
+
       <section id="type-mappings">
         <h2>Go-to-TypeScript Type Mappings</h2>
         <div class="table-wrap">
@@ -1212,9 +1280,10 @@ export default defineConfig({
               <tr><td><code>wayfinder.skip_actions</code></td><td><code>false</code></td><td>Skip generating controller action files under <code>actions/</code>.</td></tr>
               <tr><td><code>wayfinder.skip_routes</code></td><td><code>false</code></td><td>Skip generating named route files under <code>routes/</code>.</td></tr>
               <tr><td><code>wayfinder.skip_types</code></td><td><code>false</code></td><td>Skip generating Go struct &amp; enum TypeScript definitions under <code>types/</code>.</td></tr>
+              <tr><td><code>wayfinder.skip_schemas</code></td><td><code>false</code></td><td>Skip generating Zod validation schemas under <code>schemas/</code> for models and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>wayfinder.with_form</code></td><td><code>false</code></td><td>Generate <code>.form</code> HTML form helpers with method spoofing.</td></tr>
               <tr><td><code>wayfinder.with_http</code></td><td><code>false</code></td><td>Generate <code>.fetch</code> HTTP client helpers on actions and named routes.</td></tr>
-              <tr><td><code>wayfinder.type_paths</code></td><td><code>["app/models", "app/http/requests", "app/http/responses", "modules/*/models", "modules/*/http/requests", "modules/*/http/responses"]</code></td><td>Directories or <code>filepath.Glob</code> patterns scanned for exported Go structs and <code>const</code> enums.</td></tr>
+              <tr><td><code>wayfinder.type_paths</code></td><td><code>["app/models", "app/http/requests", "app/http/responses", "modules/*/models", "modules/*/http/requests", "modules/*/http/responses"]</code></td><td>Local directories, <code>filepath.Glob</code> patterns, or external Go module package paths (supports <code>/...</code> recursive wildcards) scanned for exported structs, enums, and <code>FormRequest</code>s.</td></tr>
               <tr><td><code>wayfinder.module_prefix</code></td><td><code>""</code> (auto from <code>go.mod</code>)</td><td>Go module path stripped from controller package paths and matched for cross-package type imports.</td></tr>
               <tr><td><code>wayfinder.ignore_prefixes</code></td><td><code>[]string{}</code></td><td>URI path prefixes excluded from route/action generation (e.g. <code>"/swagger"</code>, <code>"/_debug"</code>).</td></tr>
               <tr><td><code>wayfinder.ignore_routes</code></td><td><code>[]string{}</code></td><td>Named routes excluded from generation; supports trailing <code>*</code> wildcards (e.g. <code>"debug.*"</code>).</td></tr>

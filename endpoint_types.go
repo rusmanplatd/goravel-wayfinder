@@ -46,6 +46,8 @@ func resolveEndpointTypes(rootDir string, routes []*Route, pkgsByImport map[stri
 	}
 
 	ctrlCache := make(map[string]*parsedControllerPkg)
+	var modules map[string]string
+	modulesLoaded := false
 
 	for _, r := range routes {
 		if r.Handler == nil || r.Handler.PackagePath == "" {
@@ -56,6 +58,19 @@ func resolveEndpointTypes(rootDir string, routes []*Route, pkgsByImport map[stri
 		ctrlPkg, loaded := ctrlCache[pkgKey]
 		if !loaded {
 			ctrlPkg = parseControllerPackageDir(filepath.Join(rootDir, filepath.FromSlash(pkgKey)))
+			if ctrlPkg == nil {
+				if !modulesLoaded {
+					modules = loadGoModules(rootDir)
+					modulesLoaded = true
+				}
+				if _, modDir, subPath, ok := resolveModuleDir(pkgKey, modules); ok {
+					target := modDir
+					if subPath != "" {
+						target = filepath.Join(modDir, filepath.FromSlash(subPath))
+					}
+					ctrlPkg = parseControllerPackageDir(target)
+				}
+			}
 			ctrlCache[pkgKey] = ctrlPkg
 		}
 		if ctrlPkg == nil {
