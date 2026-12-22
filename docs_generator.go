@@ -1313,7 +1313,7 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           <div class="editor-statusbar" id="editorStatusBar">
             <div class="statusbar-group">
               <span id="statusEngine"><span class="status-dot"></span>Loading Monaco...</span>
-              <span id="statusHint">Cmd/Ctrl+Click imports to jump</span>
+              <span id="statusHint">Hover for docs &middot; F12 / Cmd+Click to jump &middot; Shift+F12 references &middot; Cmd+Shift+O outline</span>
             </div>
             <div class="statusbar-group">
               <span id="statusCursor">Ln 1, Col 1</span>
@@ -1726,6 +1726,176 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
         return null;
       }
 
+      var FILE_IMPORTS_CACHE = {};
+      var FILE_SYMBOLS_CACHE = {};
+      var GLOBAL_EXPORTS = {};
+      FILES.forEach(function (f) {
+        var map = {};
+        (f.exports || []).forEach(function (sym) {
+          map[sym.name] = sym;
+          if (!GLOBAL_EXPORTS[sym.name]) GLOBAL_EXPORTS[sym.name] = [];
+          GLOBAL_EXPORTS[sym.name].push({ path: f.path, sym: sym });
+        });
+        FILE_SYMBOLS_CACHE[f.path] = map;
+      });
+
+      function getFileImports(filePath) {
+        if (FILE_IMPORTS_CACHE[filePath]) return FILE_IMPORTS_CACHE[filePath];
+        var file = FILE_BY_PATH[filePath];
+        var map = {};
+        if (file) {
+          var content = file.content;
+          var re = /import\s+(?:type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g;
+          var match;
+          while ((match = re.exec(content)) !== null) {
+            var clause = match[1].trim();
+            var spec = match[2].trim();
+            var resolved = resolveRelativeImport(filePath, spec);
+            if (!resolved) continue;
+
+            // Named imports: { A, B as C }
+            var braceMatch = clause.match(/\{([\s\S]*?)\}/);
+            if (braceMatch) {
+              braceMatch[1].split(",").forEach(function (part) {
+                var p = part.replace(/^type\s+/, "").trim();
+                if (!p) return;
+                var asParts = p.split(/\s+as\s+/);
+                var origName = asParts[0].trim();
+                var localName = (asParts[1] || origName).trim();
+                if (localName) {
+                  map[localName] = { path: resolved, origName: origName };
+                }
+              });
+            }
+
+            // Namespace import: * as Name
+            var nsMatch = clause.match(/\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)/);
+            if (nsMatch) {
+              map[nsMatch[1]] = { path: resolved, origName: null, isNamespace: true };
+            }
+
+            // Default import: Name or Name, { ... }
+            var defClause = clause.replace(/\{[\s\S]*?\}/, "").replace(/\*\s+as\s+[A-Za-z_$][A-Za-z0-9_$]*/, "").replace(/,/g, "").trim();
+            if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(defClause)) {
+              map[defClause] = { path: resolved, origName: null, isDefault: true };
+            }
+          }
+        }
+        FILE_IMPORTS_CACHE[filePath] = map;
+        return map;
+      }
+
+      function extractDeclarationSnippet(filePath, lineNum) {
+        var file = FILE_BY_PATH[filePath];
+        if (!file) return "";
+        var lines = file.content.split("\n");
+        var idx = Math.max(0, Math.min(lines.length - 1, (lineNum || 1) - 1));
+
+        // Walk upward to include preceding JSDoc or comment lines.
+        var start = idx;
+        var scan = idx - 1;
+        while (scan >= 0) {
+          var t = lines[scan].trim();
+          if (t === "" && scan < idx - 1) break;
+          if (t.indexOf("//") === 0 || t.indexOf("/*") === 0 || t.indexOf("*") === 0 || t.indexOf("*/") !== -1) {
+            start = scan;
+            scan--;
+          } else {
+            break;
+          }
+        }
+
+        // Walk downward up to 18 lines, stopping when braces balance back to 0.
+        var end = idx;
+        var depth = 0;
+        var sawOpen = false;
+        var maxEnd = Math.min(lines.length - 1, idx + 18);
+        for (var i = idx; i <= maxEnd; i++) {
+          var l = lines[i];
+          end = i;
+          for (var c = 0; c < l.length; c++) {
+            if (l[c] === "{" || l[c] === "(") { depth++; sawOpen = true; }
+            else if (l[c] === "}" || l[c] === ")") { depth--; }
+          }
+          if (sawOpen && depth <= 0) break;
+          if (!sawOpen && i > idx && l.trim() === "") { end = i - 1; break; }
+          if (!sawOpen && /;\s*$/.test(l)) break;
+        }
+
+        var snippet = lines.slice(start, end + 1).join("\n");
+        if (end < lines.length - 1 && sawOpen && depth > 0) {
+          snippet += "\n    // ...";
+        }
+        return snippet;
+      }
+
+      function resolveSymbolAtPosition(model, position) {
+        var wordInfo = model.getWordAtPosition(position);
+        if (!wordInfo || !wordInfo.word) return null;
+        var word = wordInfo.word;
+        var curPath = model.uri.path.replace(/^\/+/, "");
+        var lineText = model.getLineContent(position.lineNumber);
+        var imports = getFileImports(curPath);
+
+        // Check for Member access: Namespace.member
+        var beforeWord = lineText.slice(0, wordInfo.startColumn - 1);
+        var nsMatch = beforeWord.match(/([A-Za-z_$][A-Za-z0-9_$]*)\.\s*$/);
+        if (nsMatch) {
+          var nsName = nsMatch[1];
+          var nsImp = imports[nsName];
+          if (nsImp && FILE_BY_PATH[nsImp.path]) {
+            var targetSyms = FILE_SYMBOLS_CACHE[nsImp.path] || {};
+            if (targetSyms[word]) {
+              return {
+                path: nsImp.path,
+                sym: targetSyms[word],
+                wordInfo: wordInfo
+              };
+            }
+            return { path: nsImp.path, sym: null, wordInfo: wordInfo };
+          }
+        }
+
+        // Check imported symbol directly
+        if (imports[word]) {
+          var imp = imports[word];
+          if (imp.origName) {
+            var syms = FILE_SYMBOLS_CACHE[imp.path] || {};
+            return {
+              path: imp.path,
+              sym: syms[imp.origName] || null,
+              wordInfo: wordInfo
+            };
+          }
+          return { path: imp.path, sym: null, wordInfo: wordInfo };
+        }
+
+        // Check local file export
+        var localSyms = FILE_SYMBOLS_CACHE[curPath] || {};
+        if (localSyms[word]) {
+          return { path: curPath, sym: localSyms[word], wordInfo: wordInfo };
+        }
+
+        // Fallback: unique global export match (e.g. runtime types)
+        var globalHits = GLOBAL_EXPORTS[word];
+        if (globalHits && globalHits.length === 1) {
+          return { path: globalHits[0].path, sym: globalHits[0].sym, wordInfo: wordInfo };
+        }
+        return null;
+      }
+
+      function getOrCreateMonacoModel(filePath) {
+        if (!window.monaco || !FILE_BY_PATH[filePath]) return null;
+        var model = monacoModels[filePath];
+        if (!model) {
+          var uri = window.monaco.Uri.parse("file:///" + filePath);
+          model = window.monaco.editor.getModel(uri) ||
+            window.monaco.editor.createModel(FILE_BY_PATH[filePath].content, "typescript", uri);
+          monacoModels[filePath] = model;
+        }
+        return model;
+      }
+
       function updateStatusEngine() {
         if (!elStatusEngine) return;
         if (monacoState === "ready") {
@@ -1838,6 +2008,128 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
             tsDefaults.setDiagnosticsOptions({
               noSemanticValidation: true,
               noSyntaxValidation: false
+            });
+
+            // Hover provider: rich declaration & JSDoc preview across all generated files.
+            var BT = "\x60";
+            var BT3 = BT + BT + BT;
+            m.languages.registerHoverProvider("typescript", {
+              provideHover: function (model, position) {
+                var resolved = resolveSymbolAtPosition(model, position);
+                if (!resolved || !FILE_BY_PATH[resolved.path]) return null;
+                var file = FILE_BY_PATH[resolved.path];
+                var range = new m.Range(
+                  position.lineNumber,
+                  resolved.wordInfo.startColumn,
+                  position.lineNumber,
+                  resolved.wordInfo.endColumn
+                );
+                if (resolved.sym) {
+                  var snippet = extractDeclarationSnippet(resolved.path, resolved.sym.line);
+                  return {
+                    range: range,
+                    contents: [
+                      { value: "**" + resolved.sym.kind + "** " + BT + resolved.sym.name + BT + " — " + BT + resolved.path + ":" + resolved.sym.line + BT },
+                      { value: BT3 + "typescript\n" + snippet + "\n" + BT3 }
+                    ]
+                  };
+                }
+                var exportNames = (file.exports || []).slice(0, 8).map(function (s) { return s.name; });
+                return {
+                  range: range,
+                  contents: [
+                    { value: "**module** " + BT + resolved.path + BT + " (" + file.category + ")" },
+                    { value: exportNames.length ? "Exports: " + exportNames.map(function (n) { return BT + n + BT; }).join(", ") : file.lines + " lines" }
+                  ]
+                };
+              }
+            });
+
+            // Definition provider: F12 / Cmd+Click / Alt+F12 Peek Definition across generated files.
+            m.languages.registerDefinitionProvider("typescript", {
+              provideDefinition: function (model, position) {
+                var resolved = resolveSymbolAtPosition(model, position);
+                if (!resolved || !FILE_BY_PATH[resolved.path]) return null;
+                var targetModel = getOrCreateMonacoModel(resolved.path);
+                if (!targetModel) return null;
+                var line = resolved.sym ? resolved.sym.line : 1;
+                var col = 1;
+                var endCol = 1;
+                if (resolved.sym) {
+                  var lineStr = targetModel.getLineContent(line);
+                  var idx = lineStr.indexOf(resolved.sym.name);
+                  if (idx !== -1) {
+                    col = idx + 1;
+                    endCol = col + resolved.sym.name.length;
+                  }
+                }
+                return {
+                  uri: targetModel.uri,
+                  range: new m.Range(line, col, line, endCol)
+                };
+              }
+            });
+
+            // Reference provider: Shift+F12 Find All References across generated files.
+            m.languages.registerReferenceProvider("typescript", {
+              provideReferences: function (model, position) {
+                var wordInfo = model.getWordAtPosition(position);
+                if (!wordInfo || !wordInfo.word || wordInfo.word.length < 2) return [];
+                var word = wordInfo.word;
+                var escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                var re = new RegExp("\\b" + escaped + "\\b", "g");
+                var refs = [];
+                for (var fi = 0; fi < FILES.length && refs.length < 100; fi++) {
+                  var f = FILES[fi];
+                  if (f.content.indexOf(word) === -1) continue;
+                  var fLines = f.content.split("\n");
+                  var targetModel = null;
+                  for (var li = 0; li < fLines.length && refs.length < 100; li++) {
+                    if (fLines[li].indexOf(word) === -1) continue;
+                    re.lastIndex = 0;
+                    var match;
+                    while ((match = re.exec(fLines[li])) !== null && refs.length < 100) {
+                      if (!targetModel) targetModel = getOrCreateMonacoModel(f.path);
+                      if (!targetModel) break;
+                      refs.push({
+                        uri: targetModel.uri,
+                        range: new m.Range(li + 1, match.index + 1, li + 1, match.index + 1 + word.length)
+                      });
+                    }
+                  }
+                }
+                return refs;
+              }
+            });
+
+            // Document Symbol provider: Cmd/Ctrl+Shift+O outline for current file.
+            m.languages.registerDocumentSymbolProvider("typescript", {
+              provideDocumentSymbols: function (model) {
+                var curPath = model.uri.path.replace(/^\/+/, "");
+                var file = FILE_BY_PATH[curPath];
+                if (!file || !file.exports) return [];
+                var kindMap = {
+                  "function": m.languages.SymbolKind.Function,
+                  "interface": m.languages.SymbolKind.Interface,
+                  "type": m.languages.SymbolKind.TypeParameter,
+                  "enum": m.languages.SymbolKind.Enum,
+                  "class": m.languages.SymbolKind.Class,
+                  "const": m.languages.SymbolKind.Constant
+                };
+                return file.exports.map(function (sym) {
+                  var ln = Math.min(sym.line, model.getLineCount());
+                  var endCol = model.getLineMaxColumn(ln);
+                  var r = new m.Range(ln, 1, ln, endCol);
+                  return {
+                    name: sym.name,
+                    detail: sym.kind,
+                    kind: kindMap[sym.kind] || m.languages.SymbolKind.Variable,
+                    tags: [],
+                    range: r,
+                    selectionRange: r
+                  };
+                });
+              }
             });
 
             // Make relative import paths clickable (Cmd/Ctrl+Click) across all generated files.
@@ -2003,13 +2295,7 @@ const explorerHTMLTemplate = `<!DOCTYPE html>
           elCodeScroll.classList.add("hidden");
           elMonacoContainer.classList.remove("hidden");
 
-          var model = monacoModels[file.path];
-          if (!model) {
-            var uri = window.monaco.Uri.parse("file:///" + file.path);
-            model = window.monaco.editor.getModel(uri) ||
-              window.monaco.editor.createModel(file.content, "typescript", uri);
-            monacoModels[file.path] = model;
-          }
+          var model = getOrCreateMonacoModel(file.path);
           if (monacoEditor.getModel() !== model) {
             monacoEditor.setModel(model);
           }
