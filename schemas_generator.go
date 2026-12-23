@@ -1112,7 +1112,7 @@ func inferBaseZodFromRules(tokens []string) string {
 			return "z.array(z.unknown())"
 		case "map":
 			return "z.record(z.string(), z.unknown())"
-		case "string", "email", "url", "uuid", "date", "alpha", "alpha_num", "alpha_dash", "ip", "ipv4", "ipv6", "regex", "starts_with", "ends_with":
+		case "string", "email", "url", "uuid", "date", "json", "trim", "alpha", "alpha_num", "alpha_dash", "ip", "ipv4", "ipv6", "regex", "starts_with", "ends_with":
 			return "z.string()"
 		}
 	}
@@ -1180,6 +1180,18 @@ func applyRuleTokens(baseExpr string, tokens []string, isElement bool) (string, 
 		case "map":
 			if expr == "z.unknown()" {
 				expr = "z.record(z.string(), z.unknown())"
+			}
+		case "trim":
+			if isString {
+				constraints = append(constraints, ".trim()")
+			}
+		case "date":
+			if isString {
+				constraints = append(constraints, ".refine((v) => !Number.isNaN(Date.parse(v)), { message: 'Invalid date' })")
+			}
+		case "json":
+			if isString {
+				constraints = append(constraints, ".refine((v) => { try { JSON.parse(v); return true } catch { return false } }, { message: 'Invalid JSON' })")
 			}
 		case "email":
 			if isString {
