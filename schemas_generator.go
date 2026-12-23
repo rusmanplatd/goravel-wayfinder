@@ -653,7 +653,11 @@ func (c *zodRenderContext) renderSchema(st *scannedType) string {
 		)
 	}
 
-	return fmt.Sprintf("export const %s = %s\n", schemaName(st.name), c.renderTypeExpr(st))
+	expr := c.renderTypeExpr(st)
+	if strings.Contains(expr, "z.lazy(") || (!st.isFormRequest && strings.Count(expr, "Schema") >= 4) {
+		return fmt.Sprintf("export const %s: z.ZodTypeAny = %s\n", schemaName(st.name), expr)
+	}
+	return fmt.Sprintf("export const %s = %s\n", schemaName(st.name), expr)
 }
 
 func (c *zodRenderContext) renderTypeExpr(st *scannedType) string {
