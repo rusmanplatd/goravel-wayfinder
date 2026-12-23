@@ -476,6 +476,8 @@ type zodRenderContext struct {
 	currentSchemaPath  string
 	imports            map[string]crossPkgImport
 	usedAliases        map[string]bool
+	declaredOrder      map[string]int
+	currentIndex       int
 }
 
 func (c *zodRenderContext) registerImport(targetPkg *scannedPackage, st *scannedType) string {
@@ -575,13 +577,19 @@ func renderSchemaPackage(
 	}
 
 	order := topologicalTypeOrder(pkg)
+	declaredOrder := make(map[string]int, len(order))
+	for i, name := range order {
+		declaredOrder[name] = i
+	}
+	ctx.declaredOrder = declaredOrder
 	var body strings.Builder
 	count := 0
-	for _, name := range order {
+	for i, name := range order {
 		st := pkg.types[name]
 		if st == nil {
 			continue
 		}
+		ctx.currentIndex = i
 		body.WriteString("\n")
 		body.WriteString(ctx.renderSchema(st))
 		count++
@@ -941,7 +949,11 @@ func (c *zodRenderContext) mapIdent(name string, st *scannedType) string {
 		return typeParamSchemaArg(name)
 	}
 	if localType, ok := c.pkg.types[name]; ok {
-		return localSchemaIdent(localType)
+		ident := localSchemaIdent(localType)
+		if idx, exists := c.declaredOrder[localType.name]; exists && idx >= c.currentIndex && len(localType.typeParams) == 0 {
+			return fmt.Sprintf("z.lazy((): z.ZodTypeAny => %s)", ident)
+		}
+		return ident
 	}
 	return "z.unknown()"
 }
@@ -1179,15 +1191,21 @@ func applyRuleTokens(baseExpr string, tokens []string, isElement bool) (string, 
 			}
 		case "ip":
 			if isString {
-				constraints = append(constraints, ".ip()")
+				expr = "z.union([z.ipv4(), z.ipv6()])"
+				isString = false
+				constraints = nil
 			}
 		case "ipv4":
 			if isString {
-				constraints = append(constraints, ".ip({ version: 'v4' })")
+				expr = "z.ipv4()"
+				isString = false
+				constraints = nil
 			}
 		case "ipv6":
 			if isString {
-				constraints = append(constraints, ".ip({ version: 'v6' })")
+				expr = "z.ipv6()"
+				isString = false
+				constraints = nil
 			}
 		case "alpha":
 			if isString {
@@ -1255,7 +1273,14 @@ func applyRuleTokens(baseExpr string, tokens []string, isElement bool) (string, 
 		case "in":
 			if hasArg && isString {
 				vals := splitCSVArgs(arg)
-				if len(vals) > 0 {
+				hasDynamicPlaceholder := false
+				for _, v := range vals {
+					if v == "_" {
+						hasDynamicPlaceholder = true
+						break
+					}
+				}
+				if len(vals) > 0 && !hasDynamicPlaceholder {
 					quoted := make([]string, len(vals))
 					for i, v := range vals {
 						quoted[i] = fmt.Sprintf("'%s'", escapeTSString(v))
@@ -1268,7 +1293,14 @@ func applyRuleTokens(baseExpr string, tokens []string, isElement bool) (string, 
 		case "not_in":
 			if hasArg && (isString || isNumber) {
 				vals := splitCSVArgs(arg)
-				if len(vals) > 0 {
+				hasDynamicPlaceholder := false
+				for _, v := range vals {
+					if v == "_" {
+						hasDynamicPlaceholder = true
+						break
+					}
+				}
+				if len(vals) > 0 && !hasDynamicPlaceholder {
 					quoted := make([]string, len(vals))
 					for i, v := range vals {
 						if isNumber && isNumericArg(v) {
