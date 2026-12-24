@@ -102,6 +102,8 @@ type User struct {
 	require.NoError(t, err)
 	ms := string(modelsTS)
 	assert.Contains(t, ms, "export type Status = 'draft' | 'published'")
+	assert.Contains(t, ms, "export const StatusDraft = 'draft' as const")
+	assert.Contains(t, ms, "export const StatusPublished = 'published' as const")
 	assert.Contains(t, ms, "export type JSONB = Record<string, unknown>")
 	assert.Contains(t, ms, "export interface User {")
 	assert.Contains(t, ms, "id: number")
@@ -134,5 +136,120 @@ type User struct {
 		)
 		output, err := cmd.CombinedOutput()
 		require.NoError(t, err, "tsc strict typecheck failed on generated types:\n%s", string(output))
+	}
+}
+
+func TestGenerateTypesExportsConstants(t *testing.T) {
+	projectRoot := t.TempDir()
+	typesOutDir := filepath.Join(projectRoot, "resources", "js", "types")
+
+	// 1. Package with typed enums, untyped constants, iota, type conversions, and unexported helper const.
+	constantsCode := `package models
+
+const internalPrefix = "app_"
+
+const (
+	TenantGlobal = "01a093f4-0000-7000-0000-000000000000"
+	AppCodePusat = internalPrefix + "pusat"
+	DefaultLimit = 25
+	DefaultRate  = 1.5
+	FeatureOn    = true
+	NegativeNum  = -10
+)
+
+type ApprovalStatus int
+
+const (
+	StatusNew ApprovalStatus = (iota + 1) * 100
+	StatusDraft
+	StatusSubmitted
+)
+
+type OriginalTableName string
+
+const (
+	OrganizationOriginalTableName OriginalTableName = "organizations"
+	RoleOriginalTableName         OriginalTableName = "sys_roles"
+)
+
+type ApproverType string
+
+const (
+	ApproverType__Organization ApproverType = ApproverType(OrganizationOriginalTableName)
+	ApproverType__Role         ApproverType = ApproverType(RoleOriginalTableName)
+)
+`
+	require.NoError(t, writeFileWithDirs(filepath.Join(projectRoot, "app", "models", "constants.go"), constantsCode))
+
+	// 2. Package with ONLY constants and no type declarations.
+	onlyConstsCode := `package constants
+
+const (
+	FlagRead  = 1 << iota
+	FlagWrite
+	FlagAdmin
+)
+
+const AppName = "Goravel"
+`
+	require.NoError(t, writeFileWithDirs(filepath.Join(projectRoot, "app", "constants", "flags.go"), onlyConstsCode))
+
+	typePaths := []string{"app/models", "app/constants"}
+	files, count, _, err := generateTypes(projectRoot, typesOutDir, "github.com/acme/app", typePaths)
+	require.NoError(t, err)
+	assert.Equal(t, 3, count) // ApprovalStatus, OriginalTableName, ApproverType
+	assert.NotEmpty(t, files)
+
+	modelsTSBytes, err := os.ReadFile(filepath.Join(typesOutDir, "app", "models", "index.ts"))
+	require.NoError(t, err)
+	ms := string(modelsTSBytes)
+
+	// Enum union types including resolved type-conversion constants.
+	assert.Contains(t, ms, "export type ApprovalStatus = 100 | 200 | 300")
+	assert.Contains(t, ms, "export type ApproverType = 'organizations' | 'sys_roles'")
+	assert.Contains(t, ms, "export type OriginalTableName = 'organizations' | 'sys_roles'")
+
+	// Exported constants.
+	assert.Contains(t, ms, "export const TenantGlobal = '01a093f4-0000-7000-0000-000000000000' as const")
+	assert.Contains(t, ms, "export const AppCodePusat = 'app_pusat' as const")
+	assert.Contains(t, ms, "export const DefaultLimit = 25 as const")
+	assert.Contains(t, ms, "export const DefaultRate = 1.5 as const")
+	assert.Contains(t, ms, "export const FeatureOn = true as const")
+	assert.Contains(t, ms, "export const NegativeNum = -10 as const")
+	assert.Contains(t, ms, "export const StatusNew = 100 as const")
+	assert.Contains(t, ms, "export const StatusDraft = 200 as const")
+	assert.Contains(t, ms, "export const StatusSubmitted = 300 as const")
+	assert.Contains(t, ms, "export const ApproverType__Organization = 'organizations' as const")
+	assert.Contains(t, ms, "export const ApproverType__Role = 'sys_roles' as const")
+	assert.NotContains(t, ms, "internalPrefix")
+
+	// Constants-only package is also emitted.
+	constsTSBytes, err := os.ReadFile(filepath.Join(typesOutDir, "app", "constants", "index.ts"))
+	require.NoError(t, err)
+	cs := string(constsTSBytes)
+	assert.Contains(t, cs, "export const AppName = 'Goravel' as const")
+	assert.Contains(t, cs, "export const FlagRead = 1 as const")
+	assert.Contains(t, cs, "export const FlagWrite = 2 as const")
+	assert.Contains(t, cs, "export const FlagAdmin = 4 as const")
+
+	// Barrel index re-exports both packages.
+	barrelBytes, err := os.ReadFile(filepath.Join(typesOutDir, "app", "index.ts"))
+	require.NoError(t, err)
+	bs := string(barrelBytes)
+	assert.Contains(t, bs, "export * as constants from './constants'")
+	assert.Contains(t, bs, "export * as models from './models'")
+
+	if tscPath, err := exec.LookPath("tsc"); err == nil {
+		cmd := exec.Command(
+			tscPath,
+			"--noEmit",
+			"--strict",
+			"--target", "ES2022",
+			"--module", "ESNext",
+			"--moduleResolution", "bundler",
+			filepath.Join(typesOutDir, "index.ts"),
+		)
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "tsc strict typecheck failed on generated constants:\n%s", string(output))
 	}
 }

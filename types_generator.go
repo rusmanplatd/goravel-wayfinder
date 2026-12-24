@@ -3,6 +3,7 @@ package wayfinder
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"os"
@@ -24,12 +25,24 @@ var DefaultTypePaths = []string{
 }
 
 type scannedPackage struct {
-	relDir     string
-	importPath string
-	tsFilePath string
-	types      map[string]*scannedType // exported type name -> spec
-	typeOrder  []string                // deterministic order
-	enumValues map[string][]string     // type name -> TS literal values (e.g. "'active'", "1")
+	relDir             string
+	importPath         string
+	tsFilePath         string
+	types              map[string]*scannedType // exported type name -> spec
+	typeOrder          []string                // deterministic order
+	enumValues         map[string][]string     // type name -> TS literal values (e.g. "'active'", "1")
+	consts             map[string]*scannedConst
+	exportedConstOrder []string // deterministic order of exported resolved const names
+}
+
+type scannedConst struct {
+	name     string
+	typeName string
+	expr     ast.Expr
+	iotaVal  int
+	val      constant.Value
+	tsValue  string
+	resolved bool
 }
 
 type scannedType struct {
@@ -97,7 +110,7 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 		if err != nil {
 			return nil, 0, nil, err
 		}
-		if pkg == nil || len(pkg.types) == 0 {
+		if pkg == nil || (len(pkg.types) == 0 && len(pkg.exportedConstOrder) == 0) {
 			continue
 		}
 		pkgs = append(pkgs, pkg)
@@ -308,6 +321,7 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 		tsFilePath: filepath.Join(typesDir, filepath.FromSlash(relDir), "index.ts"),
 		types:      make(map[string]*scannedType),
 		enumValues: make(map[string][]string),
+		consts:     make(map[string]*scannedConst),
 	}
 
 	fset := token.NewFileSet()
@@ -370,28 +384,42 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 				}
 
 			case token.CONST:
-				var lastTypeName string
-				for _, spec := range genDecl.Specs {
+				var (
+					lastTypeName string
+					lastValues   []ast.Expr
+				)
+				for iotaVal, spec := range genDecl.Specs {
 					vs, ok := spec.(*ast.ValueSpec)
 					if !ok {
 						continue
 					}
-					if vs.Type != nil {
-						if ident, ok := vs.Type.(*ast.Ident); ok {
-							lastTypeName = ident.Name
-						} else {
-							lastTypeName = ""
+					values := vs.Values
+					typeName := ""
+					if len(values) > 0 {
+						lastValues = values
+						if vs.Type != nil {
+							if ident, ok := vs.Type.(*ast.Ident); ok {
+								typeName = ident.Name
+							}
 						}
-					}
-					if lastTypeName == "" {
-						continue
+						lastTypeName = typeName
+					} else {
+						// Go repeats the previous type and expressions when Values are omitted.
+						values = lastValues
+						typeName = lastTypeName
 					}
 					for i, nameIdent := range vs.Names {
-						if !ast.IsExported(nameIdent.Name) || i >= len(vs.Values) {
+						if nameIdent.Name == "_" || i >= len(values) {
 							continue
 						}
-						if lit, ok := extractConstLiteral(vs.Values[i]); ok {
-							pkg.enumValues[lastTypeName] = append(pkg.enumValues[lastTypeName], lit)
+						if _, exists := pkg.consts[nameIdent.Name]; exists {
+							continue
+						}
+						pkg.consts[nameIdent.Name] = &scannedConst{
+							name:     nameIdent.Name,
+							typeName: typeName,
+							expr:     values[i],
+							iotaVal:  iotaVal,
 						}
 					}
 				}
@@ -406,7 +434,10 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 		}
 	}
 
+	resolvePackageConsts(pkg)
+
 	sort.Strings(pkg.typeOrder)
+	sort.Strings(pkg.exportedConstOrder)
 	return pkg, nil
 }
 
@@ -437,27 +468,210 @@ func extractFileImports(file *ast.File) map[string]string {
 	return imports
 }
 
-func extractConstLiteral(expr ast.Expr) (string, bool) {
-	switch v := expr.(type) {
-	case *ast.BasicLit:
-		switch v.Kind {
-		case token.STRING:
-			unq, err := strconv.Unquote(v.Value)
-			if err != nil {
-				return "", false
-			}
-			return fmt.Sprintf("'%s'", escapeTSString(unq)), true
-		case token.INT, token.FLOAT:
-			return v.Value, true
+func resolvePackageConsts(pkg *scannedPackage) {
+	resolving := make(map[string]bool)
+
+	var resolve func(sc *scannedConst) (constant.Value, bool)
+	resolve = func(sc *scannedConst) (constant.Value, bool) {
+		if sc.resolved {
+			return sc.val, sc.val != nil
 		}
-	case *ast.UnaryExpr:
-		if v.Op == token.SUB {
-			if bl, ok := v.X.(*ast.BasicLit); ok && (bl.Kind == token.INT || bl.Kind == token.FLOAT) {
-				return "-" + bl.Value, true
+		if resolving[sc.name] {
+			return nil, false
+		}
+		resolving[sc.name] = true
+		defer delete(resolving, sc.name)
+
+		v, ok := evalConstExpr(sc.expr, sc.iotaVal, pkg, func(name string) (constant.Value, bool) {
+			ref, exists := pkg.consts[name]
+			if !exists {
+				return nil, false
 			}
+			return resolve(ref)
+		})
+		sc.resolved = true
+		if !ok || v == nil || v.Kind() == constant.Unknown {
+			return nil, false
+		}
+		tsVal, ok := formatConstValue(v)
+		if !ok {
+			return nil, false
+		}
+		sc.val = v
+		sc.tsValue = tsVal
+		return v, true
+	}
+
+	for name, sc := range pkg.consts {
+		if !ast.IsExported(name) {
+			continue
+		}
+		if _, ok := resolve(sc); !ok {
+			continue
+		}
+		pkg.exportedConstOrder = append(pkg.exportedConstOrder, name)
+		if sc.typeName != "" {
+			pkg.enumValues[sc.typeName] = append(pkg.enumValues[sc.typeName], sc.tsValue)
 		}
 	}
-	return "", false
+}
+
+func isScalarBuiltinType(name string) bool {
+	switch name {
+	case "string", "bool",
+		"int", "int8", "int16", "int32", "int64",
+		"uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"float32", "float64", "byte", "rune":
+		return true
+	}
+	return false
+}
+
+func evalConstExpr(
+	expr ast.Expr,
+	iotaVal int,
+	pkg *scannedPackage,
+	resolveIdent func(name string) (constant.Value, bool),
+) (constant.Value, bool) {
+	switch v := expr.(type) {
+	case *ast.BasicLit:
+		val := constant.MakeFromLiteral(v.Value, v.Kind, 0)
+		if val.Kind() == constant.Unknown {
+			return nil, false
+		}
+		return val, true
+
+	case *ast.Ident:
+		switch v.Name {
+		case "true":
+			return constant.MakeBool(true), true
+		case "false":
+			return constant.MakeBool(false), true
+		case "iota":
+			return constant.MakeInt64(int64(iotaVal)), true
+		default:
+			return resolveIdent(v.Name)
+		}
+
+	case *ast.ParenExpr:
+		return evalConstExpr(v.X, iotaVal, pkg, resolveIdent)
+
+	case *ast.CallExpr:
+		// Handle Go type conversions like ApproverType(OrganizationOriginalTableName) or string("x").
+		if len(v.Args) != 1 {
+			return nil, false
+		}
+		ident, ok := v.Fun.(*ast.Ident)
+		if !ok {
+			return nil, false
+		}
+		if _, isLocalType := pkg.types[ident.Name]; isLocalType || isScalarBuiltinType(ident.Name) {
+			return evalConstExpr(v.Args[0], iotaVal, pkg, resolveIdent)
+		}
+		return nil, false
+
+	case *ast.UnaryExpr:
+		x, ok := evalConstExpr(v.X, iotaVal, pkg, resolveIdent)
+		if !ok {
+			return nil, false
+		}
+		switch v.Op {
+		case token.ADD, token.SUB:
+			if x.Kind() != constant.Int && x.Kind() != constant.Float {
+				return nil, false
+			}
+			return constant.UnaryOp(v.Op, x, 0), true
+		case token.XOR:
+			if x.Kind() != constant.Int {
+				return nil, false
+			}
+			return constant.UnaryOp(v.Op, x, 0), true
+		case token.NOT:
+			if x.Kind() != constant.Bool {
+				return nil, false
+			}
+			return constant.UnaryOp(v.Op, x, 0), true
+		}
+		return nil, false
+
+	case *ast.BinaryExpr:
+		x, ok := evalConstExpr(v.X, iotaVal, pkg, resolveIdent)
+		if !ok {
+			return nil, false
+		}
+		y, ok := evalConstExpr(v.Y, iotaVal, pkg, resolveIdent)
+		if !ok {
+			return nil, false
+		}
+		switch v.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			if x.Kind() == y.Kind() || (isNumericConst(x) && isNumericConst(y)) {
+				if (v.Op == token.LSS || v.Op == token.LEQ || v.Op == token.GTR || v.Op == token.GEQ) && x.Kind() == constant.Bool {
+					return nil, false
+				}
+				return constant.MakeBool(constant.Compare(x, v.Op, y)), true
+			}
+			return nil, false
+		case token.LAND, token.LOR:
+			if x.Kind() == constant.Bool && y.Kind() == constant.Bool {
+				return constant.BinaryOp(x, v.Op, y), true
+			}
+			return nil, false
+		case token.SHL, token.SHR:
+			if x.Kind() == constant.Int && y.Kind() == constant.Int {
+				if shift, ok := constant.Uint64Val(y); ok && shift < 64 {
+					return constant.Shift(x, v.Op, uint(shift)), true
+				}
+			}
+			return nil, false
+		case token.ADD:
+			if (x.Kind() == constant.String && y.Kind() == constant.String) || (isNumericConst(x) && isNumericConst(y)) {
+				return constant.BinaryOp(x, v.Op, y), true
+			}
+			return nil, false
+		case token.SUB, token.MUL:
+			if isNumericConst(x) && isNumericConst(y) {
+				return constant.BinaryOp(x, v.Op, y), true
+			}
+			return nil, false
+		case token.QUO:
+			if isNumericConst(x) && isNumericConst(y) && constant.Sign(y) != 0 {
+				return constant.BinaryOp(x, token.QUO, y), true
+			}
+			return nil, false
+		case token.REM:
+			if x.Kind() == constant.Int && y.Kind() == constant.Int && constant.Sign(y) != 0 {
+				return constant.BinaryOp(x, v.Op, y), true
+			}
+			return nil, false
+		case token.AND, token.OR, token.XOR, token.AND_NOT:
+			if x.Kind() == constant.Int && y.Kind() == constant.Int {
+				return constant.BinaryOp(x, v.Op, y), true
+			}
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+func isNumericConst(v constant.Value) bool {
+	return v.Kind() == constant.Int || v.Kind() == constant.Float
+}
+
+func formatConstValue(v constant.Value) (string, bool) {
+	switch v.Kind() {
+	case constant.String:
+		return fmt.Sprintf("'%s'", escapeTSString(constant.StringVal(v))), true
+	case constant.Bool:
+		return strconv.FormatBool(constant.BoolVal(v)), true
+	case constant.Int:
+		return v.ExactString(), true
+	case constant.Float:
+		f, _ := constant.Float64Val(v)
+		return strconv.FormatFloat(f, 'f', -1, 64), true
+	default:
+		return "", false
+	}
 }
 
 type crossPkgImport struct {
@@ -516,6 +730,14 @@ func renderScannedPackage(pkg *scannedPackage, pkgsByImport map[string]*scannedP
 		st := pkg.types[name]
 		body.WriteString("\n")
 		body.WriteString(ctx.renderType(st))
+	}
+
+	if len(pkg.exportedConstOrder) > 0 {
+		body.WriteString("\n")
+		for _, name := range pkg.exportedConstOrder {
+			sc := pkg.consts[name]
+			body.WriteString(fmt.Sprintf("export const %s = %s as const\n", sc.name, sc.tsValue))
+		}
 	}
 
 	var header strings.Builder

@@ -32,7 +32,7 @@ func init() {
 		"with_docs": true,
 
 		// Go source directories, globs, or external Go module package paths (supports "..." suffix)
-		// to scan for exported structs, enums, and FormRequests.
+		// to scan for exported structs, enums, constants, and FormRequests.
 		// Example external package: "github.com/acme/goravel-billing/models"
 		"type_paths": []string{
 			"app/models",
