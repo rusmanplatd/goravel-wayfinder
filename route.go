@@ -8,17 +8,19 @@ import (
 	contractshttp "github.com/goravel/framework/contracts/http"
 )
 
-// Route is a normalized representation of a Goravel HTTP route ready for TS generation.
+// Route is a normalized representation of a Goravel HTTP route ready for code generation.
 type Route struct {
-	Domain       string
-	Path         string
-	TemplateURL  string
-	Methods      []string
-	Name         string
-	Handler      *ParsedHandler
-	Parameters   []Parameter
-	RequestType  *EndpointTypeRef
-	ResponseType *EndpointTypeRef
+	Domain         string
+	Path           string
+	TemplateURL    string
+	Methods        []string
+	Name           string
+	Handler        *ParsedHandler
+	Parameters     []Parameter
+	RequestType    *EndpointTypeRef
+	ResponseType   *EndpointTypeRef
+	RequestTypeIR  *TypeExpr
+	ResponseTypeIR *TypeExpr
 }
 
 // DefaultMethod returns the primary HTTP method for this route (the first in Methods).

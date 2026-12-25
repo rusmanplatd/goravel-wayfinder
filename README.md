@@ -20,6 +20,7 @@
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
 - **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
+- **Multi-target generation & Flutter/Dart + Dio package support** — generate TypeScript and a standalone, publishable Dart/Flutter package (`pubspec.yaml`, plain null-safe Dart models with `fromJson`/`toJson`/`copyWith` and `DateTime` parsing, Dart 3 enums, `WayfinderHttpClient` wrapping `dio`, `WayfinderHttpException` with 422 validation errors, and typed actions & named routes) in a single run
 - **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` powered by Monaco Editor (with automatic offline fallback) to browse generated files, exported symbols, and routes with search, copy-import helpers, and light/dark themes
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
@@ -46,7 +47,8 @@ go run . artisan wayfinder:generate
 
 | Flag | Description |
 | --- | --- |
-| `--path=<dir>` | Override the base output directory (default: `resources/js`) |
+| `--path=<dir>` | Override the base output directory (default: `resources/js` for `ts`, `resources/dart` for `dart`) |
+| `--target=<targets>` | Comma-separated generation targets to run (`ts`, `dart`, or `ts,dart`; defaults to configured `targets` or `ts`) |
 | `--skip-actions` | Skip generating controller action files (`actions/`) |
 | `--skip-routes` | Skip generating named route files (`routes/`) |
 | `--skip-types` | Skip generating TypeScript types (`types/`) for models, requests, and responses |
@@ -219,6 +221,70 @@ You can scan types, Zod schemas, and controller handlers from other Go/Goravel p
 ```
 
 External package outputs are placed under `types/<module>/<subpath>/` and `schemas/<module>/<subpath>/` with working cross-package imports.
+
+## Multi-Target & Flutter/Dart (Dio) Generation
+
+Wayfinder supports generating TypeScript and a publishable Flutter/Dart package backed by [Dio](https://pub.dev/packages/dio) in a single run (sharing route normalization and Go AST scanning).
+
+### CLI Usage
+
+```bash
+# Generate Dart/Flutter package only
+go run . artisan wayfinder:generate --target=dart --path=dist/dart
+
+# Generate both TypeScript and Dart/Flutter simultaneously
+go run . artisan wayfinder:generate --target=ts,dart
+```
+
+### Multi-Target `config/wayfinder.go`
+
+```go
+"targets": map[string]any{
+    "ts": map[string]any{
+        "path": "resources/js",
+    },
+    "dart": map[string]any{
+        "path":                "dist/wayfinder_client",
+        "package_name":        "wayfinder_client",
+        "package_version":     "0.1.0",
+        "package_description": "Auto-generated Goravel Wayfinder Dart/Dio client.",
+        "dio_version":         "^5.7.0",
+        "sdk_constraint":      ">=3.0.0 <4.0.0",
+    },
+},
+```
+
+### Flutter/Dart Usage
+
+```dart
+import 'package:dio/dio.dart';
+import 'package:wayfinder_client/wayfinder_client.dart';
+
+void main() async {
+  // Configure the default Dio instance once (or pass a custom WayfinderHttpClient per call)
+  WayfinderHttp.configure(
+    dio: Dio(BaseOptions(baseUrl: 'https://api.example.com')),
+  );
+
+  // Typed controller actions with automatic fromJson / toJson & DateTime parsing
+  final post = await PostController.show.request(id: 1, query: {'include': 'author'});
+  final created = await PostController.store.request(
+    body: const CreatePostRequest(title: 'Hello Flutter'),
+  );
+
+  // Build URLs or RouteDefinitions directly
+  final url = PostController.show.url(id: 1, query: {'page': 2});
+
+  // Handle structured HTTP & Goravel 422 validation errors
+  try {
+    await PostController.update.requestPatch(id: 1, body: {'title': ''});
+  } on WayfinderHttpException catch (e) {
+    if (e.isValidationError) {
+      print(e.validationErrors); // {'title': ['The title field is required.']}
+    }
+  }
+}
+```
 
 ## Companion Vite Plugin
 

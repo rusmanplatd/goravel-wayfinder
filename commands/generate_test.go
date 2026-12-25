@@ -66,7 +66,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 
 	assert.Equal(t, "wayfinder:generate", cmd.Signature())
 	assert.Equal(t, "wayfinder", cmd.Extend().Category)
-	assert.Len(t, cmd.Extend().Flags, 8)
+	assert.Len(t, cmd.Extend().Flags, 9)
 
 	ctx := &mockConsoleContext{
 		stringOpts: map[string]string{
@@ -100,4 +100,53 @@ func TestGenerateCommandHandle(t *testing.T) {
 	assert.True(t, *wf.gotOpts.WithDocs)
 	assert.Contains(t, ctx.successMsg, "5 actions, 8 named routes, 12 types, and 9 schemas")
 	assert.Contains(t, ctx.successMsg, "explorer: resources/inertia/wayfinder/explorer.html")
+}
+
+func TestGenerateCommandMultiTarget(t *testing.T) {
+	wf := &mockWayfinder{
+		result: &contracts.GenerateResult{
+			OutputPath:     "resources/js",
+			ActionsCount:   5,
+			RoutesCount:    8,
+			TypesCount:     12,
+			SchemasCount:   9,
+			GeneratedFiles: []string{"a.ts", "b.dart"},
+			Targets: map[string]*contracts.TargetResult{
+				contracts.TargetTypeScript: {
+					Target:         contracts.TargetTypeScript,
+					OutputPath:     "resources/js",
+					ActionsCount:   5,
+					RoutesCount:    8,
+					TypesCount:     12,
+					SchemasCount:   9,
+					GeneratedFiles: []string{"a.ts"},
+				},
+				contracts.TargetDart: {
+					Target:         contracts.TargetDart,
+					OutputPath:     "resources/dart",
+					ActionsCount:   5,
+					RoutesCount:    8,
+					TypesCount:     12,
+					GeneratedFiles: []string{"b.dart"},
+				},
+			},
+		},
+	}
+
+	cmd := NewGenerate(func() (contracts.Wayfinder, error) {
+		return wf, nil
+	})
+
+	ctx := &mockConsoleContext{
+		stringOpts: map[string]string{
+			"target": "ts, dart",
+		},
+		boolOpts: map[string]bool{},
+	}
+
+	err := cmd.Handle(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ts", "dart"}, wf.gotOpts.Targets)
+	assert.Contains(t, ctx.successMsg, "[dart] 5 actions, 8 named routes, 12 types, 0 schemas in resources/dart (1 files)")
+	assert.Contains(t, ctx.successMsg, "[ts] 5 actions, 8 named routes, 12 types, 9 schemas in resources/js (1 files)")
 }

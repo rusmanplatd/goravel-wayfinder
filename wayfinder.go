@@ -25,37 +25,140 @@ func NewWayfinder(cfg config.Config, router route.Route) *Wayfinder {
 	}
 }
 
+type resolvedTargetOptions struct {
+	Target             string
+	Path               string
+	SkipActions        bool
+	SkipRoutes         bool
+	SkipTypes          bool
+	SkipSchemas        bool
+	WithForm           bool
+	WithHttp           bool
+	WithDocs           bool
+	PackageName        string
+	PackageVersion     string
+	PackageDescription string
+	DioVersion         string
+	SdkConstraint      string
+}
+
 type resolvedOptions struct {
-	Path           string
-	SkipActions    bool
-	SkipRoutes     bool
-	SkipTypes      bool
-	SkipSchemas    bool
-	WithForm       bool
-	WithHttp       bool
-	WithDocs       bool
 	ModulePrefix   string
 	IgnorePrefixes []string
 	IgnoreRoutes   []string
 	TypePaths      []string
 	RootDir        string
+	Targets        []resolvedTargetOptions
 }
 
-// Generate inspects all registered Goravel routes and writes TypeScript definitions
-// for the runtime (wayfinder/), controller actions (actions/), and named routes (routes/).
+// Generate inspects all registered Goravel routes and writes definitions for each
+// configured target (TypeScript by default, and/or Dart/Dio).
 func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.GenerateResult, error) {
 	if w.router == nil {
 		return nil, fmt.Errorf("wayfinder: router is not initialized")
 	}
 
-	resolved := w.resolveOptions(opts...)
-	outputPath := resolved.Path
-	if outputPath == "" {
-		outputPath = "resources/js"
+	resolved, err := w.resolveOptions(opts...)
+	if err != nil {
+		return nil, err
 	}
 
 	infos := w.router.GetRoutes()
 	routes := NormalizeRoutes(infos, resolved.ModulePrefix, resolved.IgnorePrefixes, resolved.IgnoreRoutes)
+
+	// Shared Go AST package scan & endpoint type inference (runs once across all targets).
+	needScanTypes := false
+	for _, t := range resolved.Targets {
+		if !t.SkipTypes {
+			needScanTypes = true
+			break
+		}
+	}
+
+	var scannedPkgs []*scannedPackage
+	var pkgsByImport map[string]*scannedPackage
+	if needScanTypes {
+		pkgs, byImport, err := scanGoPackages(resolved.RootDir, resolved.ModulePrefix, resolved.TypePaths)
+		if err != nil {
+			return nil, err
+		}
+		scannedPkgs = pkgs
+		pkgsByImport = byImport
+	}
+
+	// If any TS target needs types, populate tsFilePath on scanned packages before resolveEndpointTypes
+	// so TS endpoint refs have their exact file paths.
+	for _, t := range resolved.Targets {
+		if t.Target == contracts.TargetTypeScript && !t.SkipTypes && len(scannedPkgs) > 0 {
+			typesDir := filepath.Join(t.Path, "types")
+			assignTSFilePaths(scannedPkgs, typesDir)
+			break
+		}
+	}
+
+	if len(pkgsByImport) > 0 {
+		resolveEndpointTypes(resolved.RootDir, routes, pkgsByImport)
+	}
+
+	targetResults := make(map[string]*contracts.TargetResult, len(resolved.Targets))
+	var primary *contracts.TargetResult
+	var allFiles []string
+
+	for _, targetCfg := range resolved.Targets {
+		var tr *contracts.TargetResult
+		var genErr error
+
+		switch targetCfg.Target {
+		case contracts.TargetTypeScript:
+			tr, genErr = w.generateTypeScriptTarget(resolved, targetCfg, routes, scannedPkgs, pkgsByImport)
+		case contracts.TargetDart:
+			tr, genErr = w.generateDartTarget(resolved, targetCfg, routes, scannedPkgs, pkgsByImport)
+		default:
+			return nil, fmt.Errorf("wayfinder: unsupported target %q (supported targets: %s, %s)", targetCfg.Target, contracts.TargetTypeScript, contracts.TargetDart)
+		}
+		if genErr != nil {
+			return nil, genErr
+		}
+
+		targetResults[targetCfg.Target] = tr
+		allFiles = append(allFiles, tr.GeneratedFiles...)
+		if primary == nil || targetCfg.Target == contracts.TargetTypeScript {
+			primary = tr
+		}
+	}
+
+	sort.Strings(allFiles)
+
+	result := &contracts.GenerateResult{
+		GeneratedFiles: allFiles,
+		Targets:        targetResults,
+	}
+	if primary != nil {
+		result.OutputPath = primary.OutputPath
+		result.ActionsCount = primary.ActionsCount
+		result.RoutesCount = primary.RoutesCount
+		result.TypesCount = primary.TypesCount
+		result.SchemasCount = primary.SchemasCount
+		result.DocsPath = primary.DocsPath
+		if len(resolved.Targets) == 1 {
+			result.GeneratedFiles = primary.GeneratedFiles
+		}
+	}
+
+	return result, nil
+}
+
+func (w *Wayfinder) generateTypeScriptTarget(
+	shared resolvedOptions,
+	target resolvedTargetOptions,
+	routes []*Route,
+	scannedPkgs []*scannedPackage,
+	pkgsByImport map[string]*scannedPackage,
+) (*contracts.TargetResult, error) {
+	outputPath := target.Path
+	if outputPath == "" {
+		outputPath = "resources/js"
+	}
 
 	wayfinderDir := filepath.Join(outputPath, "wayfinder")
 	actionsDir := filepath.Join(outputPath, "actions")
@@ -67,22 +170,22 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	if err := os.RemoveAll(wayfinderDir); err != nil {
 		return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", wayfinderDir, err)
 	}
-	if !resolved.SkipActions {
+	if !target.SkipActions {
 		if err := os.RemoveAll(actionsDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", actionsDir, err)
 		}
 	}
-	if !resolved.SkipRoutes {
+	if !target.SkipRoutes {
 		if err := os.RemoveAll(routesDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", routesDir, err)
 		}
 	}
-	if !resolved.SkipTypes {
+	if !target.SkipTypes {
 		if err := os.RemoveAll(typesDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", typesDir, err)
 		}
 	}
-	if !resolved.SkipSchemas {
+	if !target.SkipSchemas {
 		if err := os.RemoveAll(schemasDir); err != nil {
 			return nil, fmt.Errorf("wayfinder: failed to clean %s: %w", schemasDir, err)
 		}
@@ -103,24 +206,22 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	}
 	generatedFiles = append(generatedFiles, httpRuntimePath)
 
-	// 2. Generate types/ (models, HTTP requests, HTTP responses, enums, etc.) first
-	// so controller actions and named routes can reference inferred request/response types.
+	// 2. Render types/ from the shared scanned Go packages.
 	typesCount := 0
-	var pkgsByImport map[string]*scannedPackage
-	if !resolved.SkipTypes {
-		files, count, scanned, err := generateTypes(resolved.RootDir, typesDir, resolved.ModulePrefix, resolved.TypePaths)
+	if !target.SkipTypes && len(scannedPkgs) > 0 {
+		assignTSFilePaths(scannedPkgs, typesDir)
+		files, count, err := writeTSTypes(typesDir, scannedPkgs, pkgsByImport)
 		if err != nil {
 			return nil, err
 		}
 		generatedFiles = append(generatedFiles, files...)
 		typesCount = count
-		pkgsByImport = scanned
 	}
 
 	// 2b. Generate schemas/ (Zod validation schemas for models and FormRequests).
 	schemasCount := 0
-	if !resolved.SkipSchemas {
-		files, count, err := generateSchemas(resolved.RootDir, schemasDir, typesDir, resolved.ModulePrefix, resolved.TypePaths, pkgsByImport)
+	if !target.SkipSchemas {
+		files, count, err := generateSchemas(shared.RootDir, schemasDir, typesDir, shared.ModulePrefix, shared.TypePaths, pkgsByImport)
 		if err != nil {
 			return nil, err
 		}
@@ -128,14 +229,10 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		schemasCount = count
 	}
 
-	if len(pkgsByImport) > 0 {
-		resolveEndpointTypes(resolved.RootDir, routes, pkgsByImport)
-	}
-
 	// 3. Generate actions/.
 	actionsCount := 0
-	if !resolved.SkipActions {
-		files, count, err := generateActions(actionsDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
+	if !target.SkipActions {
+		files, count, err := generateActions(actionsDir, runtimePath, routes, target.WithForm, target.WithHttp)
 		if err != nil {
 			return nil, err
 		}
@@ -145,8 +242,8 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 
 	// 4. Generate routes/.
 	routesCount := 0
-	if !resolved.SkipRoutes {
-		files, count, err := generateNamedRoutes(routesDir, runtimePath, routes, resolved.WithForm, resolved.WithHttp)
+	if !target.SkipRoutes {
+		files, count, err := generateNamedRoutes(routesDir, runtimePath, routes, target.WithForm, target.WithHttp)
 		if err != nil {
 			return nil, err
 		}
@@ -158,16 +255,16 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 
 	// 5. Generate interactive HTML file explorer (wayfinder/explorer.html) if requested.
 	docsPath := ""
-	if resolved.WithDocs {
+	if target.WithDocs {
 		var err error
 		docsPath, err = generateExplorerDocs(explorerInput{
 			OutputPath:     outputPath,
 			WayfinderDir:   wayfinderDir,
-			ModulePrefix:   resolved.ModulePrefix,
-			WithForm:       resolved.WithForm,
-			WithHttp:       resolved.WithHttp,
-			SkipActions:    resolved.SkipActions,
-			SkipRoutes:     resolved.SkipRoutes,
+			ModulePrefix:   shared.ModulePrefix,
+			WithForm:       target.WithForm,
+			WithHttp:       target.WithHttp,
+			SkipActions:    target.SkipActions,
+			SkipRoutes:     target.SkipRoutes,
 			ActionsCount:   actionsCount,
 			RoutesCount:    routesCount,
 			TypesCount:     typesCount,
@@ -182,7 +279,8 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		sort.Strings(generatedFiles)
 	}
 
-	return &contracts.GenerateResult{
+	return &contracts.TargetResult{
+		Target:         contracts.TargetTypeScript,
 		OutputPath:     outputPath,
 		ActionsCount:   actionsCount,
 		RoutesCount:    routesCount,
@@ -193,82 +291,275 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 	}, nil
 }
 
-func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) resolvedOptions {
-	res := resolvedOptions{
+func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) (resolvedOptions, error) {
+	shared := resolvedOptions{
+		RootDir: ".",
+	}
+
+	base := resolvedTargetOptions{
 		Path: "resources/js",
 	}
 
+	configTargets := make(map[string]map[string]any)
 	if w.config != nil {
 		if p := w.config.GetString("wayfinder.path", "resources/js"); p != "" {
-			res.Path = p
+			base.Path = p
 		}
-		res.SkipActions = w.config.GetBool("wayfinder.skip_actions", false)
-		res.SkipRoutes = w.config.GetBool("wayfinder.skip_routes", false)
-		res.SkipTypes = w.config.GetBool("wayfinder.skip_types", false)
-		res.SkipSchemas = w.config.GetBool("wayfinder.skip_schemas", false)
-		res.WithForm = w.config.GetBool("wayfinder.with_form", false)
-		res.WithHttp = w.config.GetBool("wayfinder.with_http", false)
-		res.WithDocs = w.config.GetBool("wayfinder.with_docs", false)
-		res.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
+		base.SkipActions = w.config.GetBool("wayfinder.skip_actions", false)
+		base.SkipRoutes = w.config.GetBool("wayfinder.skip_routes", false)
+		base.SkipTypes = w.config.GetBool("wayfinder.skip_types", false)
+		base.SkipSchemas = w.config.GetBool("wayfinder.skip_schemas", false)
+		base.WithForm = w.config.GetBool("wayfinder.with_form", false)
+		base.WithHttp = w.config.GetBool("wayfinder.with_http", false)
+		base.WithDocs = w.config.GetBool("wayfinder.with_docs", false)
+		shared.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
 		if prefixes, ok := w.config.Get("wayfinder.ignore_prefixes").([]string); ok {
-			res.IgnorePrefixes = prefixes
+			shared.IgnorePrefixes = prefixes
 		}
 		if ignoreRoutes, ok := w.config.Get("wayfinder.ignore_routes").([]string); ok {
-			res.IgnoreRoutes = ignoreRoutes
+			shared.IgnoreRoutes = ignoreRoutes
 		}
 		if typePaths, ok := w.config.Get("wayfinder.type_paths").([]string); ok {
-			res.TypePaths = typePaths
+			shared.TypePaths = typePaths
+		}
+		if rawTargets := w.config.Get("wayfinder.targets"); rawTargets != nil {
+			switch tm := rawTargets.(type) {
+			case map[string]any:
+				for k, v := range tm {
+					if m, ok := v.(map[string]any); ok {
+						configTargets[strings.ToLower(strings.TrimSpace(k))] = m
+					} else {
+						configTargets[strings.ToLower(strings.TrimSpace(k))] = map[string]any{}
+					}
+				}
+			case map[string]map[string]any:
+				for k, v := range tm {
+					configTargets[strings.ToLower(strings.TrimSpace(k))] = v
+				}
+			}
 		}
 	}
+
+	var requestedTargets []string
+	var optPath string
+	optTargetOverrides := make(map[string]contracts.TargetGenerateOptions)
 
 	for _, opt := range opts {
 		if opt.Path != "" {
-			res.Path = opt.Path
+			optPath = opt.Path
 		}
 		if opt.SkipActions != nil {
-			res.SkipActions = *opt.SkipActions
+			base.SkipActions = *opt.SkipActions
 		}
 		if opt.SkipRoutes != nil {
-			res.SkipRoutes = *opt.SkipRoutes
+			base.SkipRoutes = *opt.SkipRoutes
 		}
 		if opt.SkipTypes != nil {
-			res.SkipTypes = *opt.SkipTypes
+			base.SkipTypes = *opt.SkipTypes
 		}
 		if opt.SkipSchemas != nil {
-			res.SkipSchemas = *opt.SkipSchemas
+			base.SkipSchemas = *opt.SkipSchemas
 		}
 		if opt.WithForm != nil {
-			res.WithForm = *opt.WithForm
+			base.WithForm = *opt.WithForm
 		}
 		if opt.WithHttp != nil {
-			res.WithHttp = *opt.WithHttp
+			base.WithHttp = *opt.WithHttp
 		}
 		if opt.WithDocs != nil {
-			res.WithDocs = *opt.WithDocs
+			base.WithDocs = *opt.WithDocs
 		}
 		if opt.ModulePrefix != "" {
-			res.ModulePrefix = opt.ModulePrefix
+			shared.ModulePrefix = opt.ModulePrefix
 		}
 		if len(opt.IgnorePrefixes) > 0 {
-			res.IgnorePrefixes = opt.IgnorePrefixes
+			shared.IgnorePrefixes = opt.IgnorePrefixes
 		}
 		if len(opt.IgnoreRoutes) > 0 {
-			res.IgnoreRoutes = opt.IgnoreRoutes
+			shared.IgnoreRoutes = opt.IgnoreRoutes
 		}
 		if len(opt.TypePaths) > 0 {
-			res.TypePaths = opt.TypePaths
+			shared.TypePaths = opt.TypePaths
+		}
+		if len(opt.Targets) > 0 {
+			requestedTargets = opt.Targets
+		}
+		for k, v := range opt.TargetOptions {
+			optTargetOverrides[strings.ToLower(strings.TrimSpace(k))] = v
 		}
 	}
 
-	if res.RootDir == "" {
-		res.RootDir = "."
+	if shared.ModulePrefix == "" {
+		shared.ModulePrefix = DetectModulePrefix()
 	}
 
-	if res.ModulePrefix == "" {
-		res.ModulePrefix = DetectModulePrefix()
+	// Determine active target names.
+	var targetNames []string
+	if len(requestedTargets) > 0 {
+		seen := make(map[string]bool, len(requestedTargets))
+		for _, raw := range requestedTargets {
+			name := strings.ToLower(strings.TrimSpace(raw))
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			targetNames = append(targetNames, name)
+		}
+	} else if len(configTargets) > 0 {
+		for k := range configTargets {
+			targetNames = append(targetNames, k)
+		}
+		sort.Slice(targetNames, func(i, j int) bool {
+			if targetNames[i] == contracts.TargetTypeScript {
+				return true
+			}
+			if targetNames[j] == contracts.TargetTypeScript {
+				return false
+			}
+			return targetNames[i] < targetNames[j]
+		})
+	} else {
+		targetNames = []string{contracts.TargetTypeScript}
 	}
 
-	return res
+	for _, name := range targetNames {
+		if name != contracts.TargetTypeScript && name != contracts.TargetDart {
+			return resolvedOptions{}, fmt.Errorf(
+				"wayfinder: unsupported target %q (supported targets: %s, %s)",
+				name, contracts.TargetTypeScript, contracts.TargetDart,
+			)
+		}
+
+		t := base
+		t.Target = name
+		if name == contracts.TargetDart {
+			t.Path = "resources/dart"
+		}
+
+		// Apply config/wayfinder.go targets.<name> overrides.
+		if cm, ok := configTargets[name]; ok {
+			applyTargetConfigMap(&t, cm)
+		}
+
+		// Top-level opt.Path applies when running a single target, or to ts when ts has no explicit target path.
+		if optPath != "" {
+			if len(targetNames) == 1 {
+				t.Path = optPath
+			} else if name == contracts.TargetTypeScript {
+				if cm, ok := configTargets[name]; !ok || getStringFromMap(cm, "path") == "" {
+					t.Path = optPath
+				}
+			}
+		}
+
+		// Apply programmatic TargetOptions[name] overrides.
+		if ov, ok := optTargetOverrides[name]; ok {
+			applyTargetGenerateOptions(&t, ov)
+		}
+
+		if t.Path == "" {
+			if name == contracts.TargetDart {
+				t.Path = "resources/dart"
+			} else {
+				t.Path = "resources/js"
+			}
+		}
+
+		shared.Targets = append(shared.Targets, t)
+	}
+
+	return shared, nil
+}
+
+func getStringFromMap(m map[string]any, key string) string {
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func applyTargetConfigMap(t *resolvedTargetOptions, m map[string]any) {
+	if v, ok := m["path"].(string); ok && v != "" {
+		t.Path = v
+	}
+	if v, ok := m["skip_actions"].(bool); ok {
+		t.SkipActions = v
+	}
+	if v, ok := m["skip_routes"].(bool); ok {
+		t.SkipRoutes = v
+	}
+	if v, ok := m["skip_types"].(bool); ok {
+		t.SkipTypes = v
+	}
+	if v, ok := m["skip_schemas"].(bool); ok {
+		t.SkipSchemas = v
+	}
+	if v, ok := m["with_form"].(bool); ok {
+		t.WithForm = v
+	}
+	if v, ok := m["with_http"].(bool); ok {
+		t.WithHttp = v
+	}
+	if v, ok := m["with_docs"].(bool); ok {
+		t.WithDocs = v
+	}
+	if v, ok := m["package_name"].(string); ok && v != "" {
+		t.PackageName = v
+	}
+	if v, ok := m["package_version"].(string); ok && v != "" {
+		t.PackageVersion = v
+	}
+	if v, ok := m["package_description"].(string); ok && v != "" {
+		t.PackageDescription = v
+	}
+	if v, ok := m["dio_version"].(string); ok && v != "" {
+		t.DioVersion = v
+	}
+	if v, ok := m["sdk_constraint"].(string); ok && v != "" {
+		t.SdkConstraint = v
+	}
+}
+
+func applyTargetGenerateOptions(t *resolvedTargetOptions, ov contracts.TargetGenerateOptions) {
+	if ov.Path != "" {
+		t.Path = ov.Path
+	}
+	if ov.SkipActions != nil {
+		t.SkipActions = *ov.SkipActions
+	}
+	if ov.SkipRoutes != nil {
+		t.SkipRoutes = *ov.SkipRoutes
+	}
+	if ov.SkipTypes != nil {
+		t.SkipTypes = *ov.SkipTypes
+	}
+	if ov.SkipSchemas != nil {
+		t.SkipSchemas = *ov.SkipSchemas
+	}
+	if ov.WithForm != nil {
+		t.WithForm = *ov.WithForm
+	}
+	if ov.WithHttp != nil {
+		t.WithHttp = *ov.WithHttp
+	}
+	if ov.WithDocs != nil {
+		t.WithDocs = *ov.WithDocs
+	}
+	if ov.PackageName != "" {
+		t.PackageName = ov.PackageName
+	}
+	if ov.PackageVersion != "" {
+		t.PackageVersion = ov.PackageVersion
+	}
+	if ov.PackageDescription != "" {
+		t.PackageDescription = ov.PackageDescription
+	}
+	if ov.DioVersion != "" {
+		t.DioVersion = ov.DioVersion
+	}
+	if ov.SdkConstraint != "" {
+		t.SdkConstraint = ov.SdkConstraint
+	}
 }
 
 type dirNode struct {

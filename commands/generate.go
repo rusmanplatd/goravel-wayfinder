@@ -2,6 +2,8 @@ package commands
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/goravel/framework/contracts/console"
 	"github.com/goravel/framework/contracts/console/command"
@@ -24,7 +26,7 @@ func (g *Generate) Signature() string {
 
 // Description returns the console command description.
 func (g *Generate) Description() string {
-	return "Generate TypeScript definitions for Goravel routes and controller actions"
+	return "Generate type-safe client definitions (TypeScript, Dart/Dio) for Goravel routes and controller actions"
 }
 
 // Extend defines command category and flags.
@@ -34,7 +36,11 @@ func (g *Generate) Extend() command.Extend {
 		Flags: []command.Flag{
 			&command.StringFlag{
 				Name:  "path",
-				Usage: "The base directory for generated TypeScript files",
+				Usage: "The base directory for generated files",
+			},
+			&command.StringFlag{
+				Name:  "target",
+				Usage: "Comma-separated generation targets to run (e.g. ts, dart, ts,dart)",
 			},
 			&command.BoolFlag{
 				Name:  "skip-actions",
@@ -80,6 +86,14 @@ func (g *Generate) Handle(ctx console.Context) error {
 	if p := ctx.Option("path"); p != "" {
 		opts.Path = p
 	}
+	if t := ctx.Option("target"); t != "" {
+		for _, part := range strings.Split(t, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				opts.Targets = append(opts.Targets, part)
+			}
+		}
+	}
 	if ctx.OptionBool("skip-actions") {
 		v := true
 		opts.SkipActions = &v
@@ -113,6 +127,38 @@ func (g *Generate) Handle(ctx console.Context) error {
 	if err != nil {
 		ctx.Error(fmt.Sprintf("Wayfinder generation failed: %v", err))
 		return err
+	}
+
+	if len(result.Targets) > 1 {
+		targetNames := make([]string, 0, len(result.Targets))
+		for name := range result.Targets {
+			targetNames = append(targetNames, name)
+		}
+		sort.Strings(targetNames)
+
+		parts := make([]string, 0, len(targetNames))
+		for _, name := range targetNames {
+			tr := result.Targets[name]
+			if tr == nil {
+				continue
+			}
+			part := fmt.Sprintf(
+				"[%s] %d actions, %d named routes, %d types, %d schemas in %s (%d files)",
+				name,
+				tr.ActionsCount,
+				tr.RoutesCount,
+				tr.TypesCount,
+				tr.SchemasCount,
+				tr.OutputPath,
+				len(tr.GeneratedFiles),
+			)
+			if tr.DocsPath != "" {
+				part += fmt.Sprintf(" — explorer: %s", tr.DocsPath)
+			}
+			parts = append(parts, part)
+		}
+		ctx.Success("Wayfinder generated: " + strings.Join(parts, "; "))
+		return nil
 	}
 
 	msg := fmt.Sprintf(

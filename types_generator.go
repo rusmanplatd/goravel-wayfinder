@@ -89,10 +89,9 @@ var knownEmbeddedStructs = map[string][]embeddedFieldDef{
 	},
 }
 
-// generateTypes scans Go source directories matching typePaths and writes TypeScript
-// interfaces and type aliases under typesDir. It also returns the map of scanned
-// Go packages keyed by full import path so endpoint rendering can reference them.
-func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) ([]string, int, map[string]*scannedPackage, error) {
+// scanGoPackages discovers and parses Go source packages matching typePaths once,
+// returning both the ordered slice and import-path map so multiple targets can share them.
+func scanGoPackages(rootDir, modulePrefix string, typePaths []string) ([]*scannedPackage, map[string]*scannedPackage, error) {
 	if rootDir == "" {
 		rootDir = "."
 	}
@@ -102,17 +101,16 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 
 	dirs := discoverTypeDirs(rootDir, typePaths)
 	if len(dirs) == 0 {
-		return nil, 0, nil, nil
+		return nil, nil, nil
 	}
 
-	// Pass 1: parse all discovered packages.
 	pkgsByImport := make(map[string]*scannedPackage, len(dirs))
 	var pkgs []*scannedPackage
 
 	for _, dir := range dirs {
-		pkg, err := parseGoPackageDir(dir, typesDir, modulePrefix)
+		pkg, err := parseGoPackageDir(dir, "", modulePrefix)
 		if err != nil {
-			return nil, 0, nil, err
+			return nil, nil, err
 		}
 		if pkg == nil || (len(pkg.types) == 0 && len(pkg.exportedConstOrder) == 0 && len(pkg.exportedVarOrder) == 0 && len(pkg.exportedFuncOrder) == 0) {
 			continue
@@ -124,9 +122,35 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	}
 
 	if len(pkgs) == 0 {
-		return nil, 0, nil, nil
+		return nil, nil, nil
 	}
 
+	return pkgs, pkgsByImport, nil
+}
+
+func assignTSFilePaths(pkgs []*scannedPackage, typesDir string) {
+	for _, pkg := range pkgs {
+		pkg.tsFilePath = filepath.Join(typesDir, filepath.FromSlash(pkg.relDir), "index.ts")
+	}
+}
+
+// generateTypes scans Go source directories matching typePaths and writes TypeScript
+// interfaces and type aliases under typesDir. It also returns the map of scanned
+// Go packages keyed by full import path so endpoint rendering can reference them.
+func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) ([]string, int, map[string]*scannedPackage, error) {
+	pkgs, pkgsByImport, err := scanGoPackages(rootDir, modulePrefix, typePaths)
+	if err != nil || len(pkgs) == 0 {
+		return nil, 0, nil, err
+	}
+	assignTSFilePaths(pkgs, typesDir)
+	generatedFiles, totalTypes, err := writeTSTypes(typesDir, pkgs, pkgsByImport)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	return generatedFiles, totalTypes, pkgsByImport, nil
+}
+
+func writeTSTypes(typesDir string, pkgs []*scannedPackage, pkgsByImport map[string]*scannedPackage) ([]string, int, error) {
 	// Pass 2: render TypeScript files for each package.
 	var generatedFiles []string
 	totalTypes := 0
@@ -214,11 +238,11 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 	}
 
 	if err := writeNode(typesDir, root); err != nil {
-		return nil, 0, nil, err
+		return nil, 0, err
 	}
 
 	sort.Strings(generatedFiles)
-	return generatedFiles, totalTypes, pkgsByImport, nil
+	return generatedFiles, totalTypes, nil
 }
 
 func discoverTypeDirs(rootDir string, patterns []string) []discoveredTypeDir {

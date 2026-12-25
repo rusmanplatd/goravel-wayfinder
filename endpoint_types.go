@@ -90,9 +90,9 @@ func resolveEndpointTypes(rootDir string, routes []*Route, pkgsByImport map[stri
 		localVars, localOrder := collectLocalVars(cf.decl.Body)
 
 		if r.HasMutatingMethod() {
-			r.RequestType = inferRequestType(cf.decl.Body, localVars, localOrder, cf.imports, pkgsByImport)
+			r.RequestType, r.RequestTypeIR = inferRequestType(cf.decl.Body, localVars, localOrder, cf.imports, pkgsByImport)
 		}
-		r.ResponseType = inferResponseType(cf.decl.Body, localVars, localOrder, cf.imports, pkgsByImport)
+		r.ResponseType, r.ResponseTypeIR = inferResponseType(cf.decl.Body, localVars, localOrder, cf.imports, pkgsByImport)
 	}
 }
 
@@ -240,9 +240,10 @@ func inferRequestType(
 	localOrder []string,
 	fileImports map[string]string,
 	pkgsByImport map[string]*scannedPackage,
-) *EndpointTypeRef {
+) (*EndpointTypeRef, *TypeExpr) {
 	// Priority 1: explicit request binding / validation calls (ValidateRequest, Bind).
 	var found *EndpointTypeRef
+	var foundIR *TypeExpr
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found != nil {
 			return false
@@ -260,26 +261,27 @@ func inferRequestType(
 			return true
 		}
 		for _, arg := range call.Args {
-			if ref := resolveValueExprToTypeRef(arg, localVars, fileImports, pkgsByImport); ref != nil {
+			if ref, ir := resolveValueExprToTypeRefAndIR(arg, localVars, fileImports, pkgsByImport); ref != nil {
 				found = ref
+				foundIR = ir
 				return false
 			}
 		}
 		return true
 	})
 	if found != nil {
-		return found
+		return found, foundIR
 	}
 
 	// Priority 2: local variable typed from a scanned "requests" package.
 	for _, name := range localOrder {
 		typ := localVars[name]
 		if ref := resolveTypeExprToRef(typ, fileImports, pkgsByImport); ref != nil && typeRefHasDirSegment(ref, pkgsByImport, "requests") {
-			return ref
+			return ref, resolveEndpointGoTypeExpr(typ, fileImports, pkgsByImport)
 		}
 	}
 
-	return nil
+	return nil, nil
 }
 
 func inferResponseType(
@@ -288,9 +290,10 @@ func inferResponseType(
 	localOrder []string,
 	fileImports map[string]string,
 	pkgsByImport map[string]*scannedPackage,
-) *EndpointTypeRef {
+) (*EndpointTypeRef, *TypeExpr) {
 	// Priority 1: success JSON response calls (e.g. ctx.Response().Success().Json(data), ctx.Response().Json(http.StatusOK, data)).
 	var found *EndpointTypeRef
+	var foundIR *TypeExpr
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found != nil {
 			return false
@@ -323,21 +326,22 @@ func inferResponseType(
 			return true
 		}
 
-		if ref := resolveValueExprToTypeRef(dataExpr, localVars, fileImports, pkgsByImport); ref != nil {
+		if ref, ir := resolveValueExprToTypeRefAndIR(dataExpr, localVars, fileImports, pkgsByImport); ref != nil {
 			found = ref
+			foundIR = ir
 			return false
 		}
 		return true
 	})
 	if found != nil {
-		return found
+		return found, foundIR
 	}
 
 	// Priority 2: local variable or composite literal from a scanned "responses" package.
 	for _, name := range localOrder {
 		typ := localVars[name]
 		if ref := resolveTypeExprToRef(typ, fileImports, pkgsByImport); ref != nil && typeRefHasDirSegment(ref, pkgsByImport, "responses") {
-			return ref
+			return ref, resolveEndpointGoTypeExpr(typ, fileImports, pkgsByImport)
 		}
 	}
 
@@ -351,12 +355,13 @@ func inferResponseType(
 		}
 		if ref := resolveTypeExprToRef(comp.Type, fileImports, pkgsByImport); ref != nil && typeRefHasDirSegment(ref, pkgsByImport, "responses") {
 			found = ref
+			foundIR = resolveEndpointGoTypeExpr(comp.Type, fileImports, pkgsByImport)
 			return false
 		}
 		return true
 	})
 
-	return found
+	return found, foundIR
 }
 
 func hasNonSuccessStatusInChain(expr ast.Expr) bool {
@@ -399,33 +404,33 @@ func isSuccessStatusExpr(expr ast.Expr) bool {
 	return false
 }
 
-func resolveValueExprToTypeRef(
+func resolveValueExprToTypeRefAndIR(
 	expr ast.Expr,
 	localVars map[string]ast.Expr,
 	fileImports map[string]string,
 	pkgsByImport map[string]*scannedPackage,
-) *EndpointTypeRef {
+) (*EndpointTypeRef, *TypeExpr) {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
-		return resolveValueExprToTypeRef(e.X, localVars, fileImports, pkgsByImport)
+		return resolveValueExprToTypeRefAndIR(e.X, localVars, fileImports, pkgsByImport)
 	case *ast.UnaryExpr:
 		if e.Op == token.AND || e.Op == token.MUL {
-			return resolveValueExprToTypeRef(e.X, localVars, fileImports, pkgsByImport)
+			return resolveValueExprToTypeRefAndIR(e.X, localVars, fileImports, pkgsByImport)
 		}
 	case *ast.Ident:
 		if typ, ok := localVars[e.Name]; ok {
-			return resolveTypeExprToRef(typ, fileImports, pkgsByImport)
+			return resolveTypeExprToRef(typ, fileImports, pkgsByImport), resolveEndpointGoTypeExpr(typ, fileImports, pkgsByImport)
 		}
 	case *ast.CompositeLit:
 		if e.Type != nil {
-			return resolveTypeExprToRef(e.Type, fileImports, pkgsByImport)
+			return resolveTypeExprToRef(e.Type, fileImports, pkgsByImport), resolveEndpointGoTypeExpr(e.Type, fileImports, pkgsByImport)
 		}
 	case *ast.CallExpr:
 		if ident, ok := e.Fun.(*ast.Ident); ok && (ident.Name == "new" || ident.Name == "make") && len(e.Args) > 0 {
-			return resolveTypeExprToRef(e.Args[0], fileImports, pkgsByImport)
+			return resolveTypeExprToRef(e.Args[0], fileImports, pkgsByImport), resolveEndpointGoTypeExpr(e.Args[0], fileImports, pkgsByImport)
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func resolveTypeExprToRef(

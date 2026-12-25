@@ -52,5 +52,24 @@ func init() {
 
 		// Named routes to exclude from generation (supports trailing "*" wildcard).
 		"ignore_routes": []string{},
+
+		// Optional multi-target configuration. When omitted or empty, Wayfinder
+		// defaults to generating only the "ts" target using the top-level options above.
+		// Supported targets: "ts", "dart".
+		//
+		// Example:
+		// "targets": map[string]any{
+		// 	"ts": map[string]any{
+		// 		"path": "resources/js",
+		// 	},
+		// 	"dart": map[string]any{
+		// 		"path":                "resources/dart",
+		// 		"package_name":        "wayfinder_client",
+		// 		"package_version":     "0.1.0",
+		// 		"package_description": "Auto-generated Goravel Wayfinder Dart/Dio client.",
+		// 		"dio_version":         "^5.7.0",
+		// 		"sdk_constraint":      ">=3.0.0 <4.0.0",
+		// 	},
+		// },
 	})
 }
