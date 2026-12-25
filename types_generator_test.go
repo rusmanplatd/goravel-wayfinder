@@ -253,3 +253,159 @@ const AppName = "Goravel"
 		require.NoError(t, err, "tsc strict typecheck failed on generated constants:\n%s", string(output))
 	}
 }
+
+func TestGenerateTypesExportsVarsAndPureFunctions(t *testing.T) {
+	projectRoot := t.TempDir()
+	typesOutDir := filepath.Join(projectRoot, "resources", "js", "types")
+
+	code := `package models
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+)
+
+type DbSchemaType string
+
+const (
+	DbSchemaPusat      DbSchemaType = "pusat"
+	DbSchemaIamApp     DbSchemaType = "iam_app"
+	DbSchemaStorageApp DbSchemaType = "storage_app"
+)
+
+type OriginalTableName string
+
+const (
+	OrganizationOriginalTableName OriginalTableName = "organizations"
+	SysRoleOriginalTableName      OriginalTableName = "sys_roles"
+)
+
+var AVAILABLE_SCHEMAS = []DbSchemaType{
+	DbSchemaPusat,
+	DbSchemaIamApp,
+	DbSchemaStorageApp,
+}
+
+var ORIGINAL_TABLE_NAMES = map[string]OriginalTableName{
+	"Organization": OrganizationOriginalTableName,
+	"SysRole":      SysRoleOriginalTableName,
+}
+
+var VALID_MODEL_TYPES = []string{
+	string(OrganizationOriginalTableName),
+	string(SysRoleOriginalTableName),
+}
+
+// Impure var should be skipped.
+var RuntimeEnv = os.Getenv("APP_ENV")
+
+func GetSchemaWithTenant(schema DbSchemaType, tenantId *string) string {
+	if schema == DbSchemaPusat {
+		return string(schema)
+	}
+	if tenantId == nil {
+		return string(schema)
+	}
+	id := strings.TrimSpace(*tenantId)
+	if id == "" {
+		return string(schema)
+	}
+	sanitized := strings.ReplaceAll(id, "-", "_")
+	return string(schema) + "__" + sanitized
+}
+
+func GetStorageBucketWithTenant(schema string, tenantId *string) string {
+	if tenantId == nil {
+		return schema
+	}
+	id := strings.TrimSpace(*tenantId)
+	if id == "" {
+		return schema
+	}
+	sanitized := strings.ReplaceAll(id, "-", "_")
+	return schema + "__" + sanitized
+}
+
+func IsValidModelType(value any) bool {
+	s, ok := value.(string)
+	if !ok {
+		return false
+	}
+	return slices.Contains(VALID_MODEL_TYPES, s)
+}
+
+func GetValidDbSchemas() []string {
+	return []string{
+		string(DbSchemaPusat),
+		string(DbSchemaIamApp),
+		string(DbSchemaStorageApp),
+	}
+}
+
+func IsValidDbSchema(schema string) bool {
+	return slices.Contains(GetValidDbSchemas(), schema)
+}
+
+// wayfinder:ignore
+func IgnoredHelper(s string) string {
+	return s
+}
+
+// Impure function using context.Context should be skipped.
+func ImpureFunc(ctx context.Context) string {
+	return os.Getenv("TENANT_ID")
+}
+`
+	require.NoError(t, writeFileWithDirs(filepath.Join(projectRoot, "app", "models", "constants.go"), code))
+
+	files, _, _, err := generateTypes(projectRoot, typesOutDir, "github.com/acme/app", []string{"app/models"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, files)
+
+	modelsTSBytes, err := os.ReadFile(filepath.Join(typesOutDir, "app", "models", "index.ts"))
+	require.NoError(t, err)
+	ms := string(modelsTSBytes)
+
+	// Exported vars (slices & maps)
+	assert.Contains(t, ms, "export const AVAILABLE_SCHEMAS = [\n    'pusat',\n    'iam_app',\n    'storage_app',\n] as const")
+	assert.Contains(t, ms, "export const ORIGINAL_TABLE_NAMES = {\n    Organization: 'organizations',\n    SysRole: 'sys_roles',\n} as const")
+	assert.Contains(t, ms, "export const VALID_MODEL_TYPES = [\n    'organizations',\n    'sys_roles',\n] as const")
+	assert.NotContains(t, ms, "RuntimeEnv")
+
+	// Exported pure functions
+	assert.Contains(t, ms, "export function GetSchemaWithTenant(schema: DbSchemaType, tenantId?: string | null): string {")
+	assert.Contains(t, ms, "if (schema === DbSchemaPusat) {")
+	assert.Contains(t, ms, "if (tenantId == null) {")
+	assert.Contains(t, ms, "const id = tenantId.trim()")
+	assert.Contains(t, ms, "const sanitized = id.replaceAll('-', '_')")
+	assert.Contains(t, ms, "return schema + '__' + sanitized")
+
+	assert.Contains(t, ms, "export function GetStorageBucketWithTenant(schema: string, tenantId?: string | null): string {")
+	assert.Contains(t, ms, "export function IsValidModelType(value: unknown): boolean {")
+	assert.Contains(t, ms, "if (typeof value !== 'string') {")
+	assert.Contains(t, ms, "return (VALID_MODEL_TYPES as readonly unknown[]).includes(s)")
+
+	assert.Contains(t, ms, "export function GetValidDbSchemas(): string[] {")
+	assert.Contains(t, ms, "export function IsValidDbSchema(schema: string): boolean {")
+	assert.Contains(t, ms, "return (GetValidDbSchemas() as readonly unknown[]).includes(schema)")
+
+	// Ignored and impure functions are skipped
+	assert.NotContains(t, ms, "IgnoredHelper")
+	assert.NotContains(t, ms, "ImpureFunc")
+
+	if tscPath, err := exec.LookPath("tsc"); err == nil {
+		cmd := exec.Command(
+			tscPath,
+			"--noEmit",
+			"--strict",
+			"--target", "ES2022",
+			"--module", "ESNext",
+			"--moduleResolution", "bundler",
+			filepath.Join(typesOutDir, "index.ts"),
+		)
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "tsc strict typecheck failed on generated vars & functions:\n%s", string(output))
+	}
+}

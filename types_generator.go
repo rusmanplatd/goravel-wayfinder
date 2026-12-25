@@ -33,6 +33,10 @@ type scannedPackage struct {
 	enumValues         map[string][]string     // type name -> TS literal values (e.g. "'active'", "1")
 	consts             map[string]*scannedConst
 	exportedConstOrder []string // deterministic order of exported resolved const names
+	vars               map[string]*scannedVar
+	exportedVarOrder   []string // deterministic order of exported resolved var names
+	funcs              map[string]*scannedFunc
+	exportedFuncOrder  []string // deterministic order of exported transpiled func names
 }
 
 type scannedConst struct {
@@ -110,7 +114,7 @@ func generateTypes(rootDir, typesDir, modulePrefix string, typePaths []string) (
 		if err != nil {
 			return nil, 0, nil, err
 		}
-		if pkg == nil || (len(pkg.types) == 0 && len(pkg.exportedConstOrder) == 0) {
+		if pkg == nil || (len(pkg.types) == 0 && len(pkg.exportedConstOrder) == 0 && len(pkg.exportedVarOrder) == 0 && len(pkg.exportedFuncOrder) == 0) {
 			continue
 		}
 		pkgs = append(pkgs, pkg)
@@ -322,13 +326,15 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 		types:      make(map[string]*scannedType),
 		enumValues: make(map[string][]string),
 		consts:     make(map[string]*scannedConst),
+		vars:       make(map[string]*scannedVar),
+		funcs:      make(map[string]*scannedFunc),
 	}
 
 	fset := token.NewFileSet()
 	formRules := make(map[string]map[string][]string) // receiver type name -> field rules
 	formRequests := make(map[string]bool)
 	for _, filePath := range goFiles {
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		file, err := parser.ParseFile(fset, filePath, nil, parser.ParseComments)
 		if err != nil {
 			// Skip files that fail to parse (e.g. build-tagged/incomplete) rather than failing generation.
 			continue
@@ -342,6 +348,14 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 					formRequests[recvName] = true
 					if len(rules) > 0 {
 						formRules[recvName] = rules
+					}
+				} else if fn.Recv == nil && ast.IsExported(fn.Name.Name) && fn.Body != nil {
+					if _, exists := pkg.funcs[fn.Name.Name]; !exists {
+						pkg.funcs[fn.Name.Name] = &scannedFunc{
+							name:    fn.Name.Name,
+							decl:    fn,
+							imports: imports,
+						}
 					}
 				}
 				continue
@@ -423,6 +437,26 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 						}
 					}
 				}
+
+			case token.VAR:
+				for _, spec := range genDecl.Specs {
+					vs, ok := spec.(*ast.ValueSpec)
+					if !ok || len(vs.Values) == 0 {
+						continue
+					}
+					for i, nameIdent := range vs.Names {
+						if nameIdent.Name == "_" || i >= len(vs.Values) {
+							continue
+						}
+						if _, exists := pkg.vars[nameIdent.Name]; exists {
+							continue
+						}
+						pkg.vars[nameIdent.Name] = &scannedVar{
+							name: nameIdent.Name,
+							expr: vs.Values[i],
+						}
+					}
+				}
 			}
 		}
 	}
@@ -435,6 +469,8 @@ func parseGoPackageDir(dir discoveredTypeDir, typesDir, modulePrefix string) (*s
 	}
 
 	resolvePackageConsts(pkg)
+	resolvePackageVars(pkg)
+	resolvePackageFuncs(pkg)
 
 	sort.Strings(pkg.typeOrder)
 	sort.Strings(pkg.exportedConstOrder)
@@ -737,6 +773,21 @@ func renderScannedPackage(pkg *scannedPackage, pkgsByImport map[string]*scannedP
 		for _, name := range pkg.exportedConstOrder {
 			sc := pkg.consts[name]
 			body.WriteString(fmt.Sprintf("export const %s = %s as const\n", sc.name, sc.tsValue))
+		}
+	}
+
+	if len(pkg.exportedVarOrder) > 0 {
+		for _, name := range pkg.exportedVarOrder {
+			sv := pkg.vars[name]
+			body.WriteString(fmt.Sprintf("\nexport const %s = %s as const\n", sv.name, sv.tsValue))
+		}
+	}
+
+	if len(pkg.exportedFuncOrder) > 0 {
+		for _, name := range pkg.exportedFuncOrder {
+			sf := pkg.funcs[name]
+			body.WriteString("\n")
+			body.WriteString(sf.tsCode)
 		}
 	}
 
