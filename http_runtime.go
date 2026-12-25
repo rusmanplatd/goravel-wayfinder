@@ -98,7 +98,7 @@ export interface HttpClient {
     onError(interceptor: ErrorInterceptor): () => void
 }
 
-const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+const MUTATING_METHODS = /*#__PURE__*/ new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 const extractValidationErrors = (
     status: number,
@@ -657,7 +657,7 @@ export const createHttpClient = (
     }
 }
 
-export const http: HttpClient = createHttpClient({
+export const http: HttpClient = /*#__PURE__*/ createHttpClient({
     credentials: 'same-origin',
     csrf: true,
 })

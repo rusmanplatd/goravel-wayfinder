@@ -654,10 +654,71 @@ func (c *zodRenderContext) renderSchema(st *scannedType) string {
 	}
 
 	expr := c.renderTypeExpr(st)
+	pureExpr := wrapPureSchemaExpr(expr)
 	if strings.Contains(expr, "z.lazy(") || (!st.isFormRequest && strings.Count(expr, "Schema") >= 4) {
-		return fmt.Sprintf("export const %s: z.ZodTypeAny = %s\n", schemaName(st.name), expr)
+		return fmt.Sprintf("export const %s: z.ZodTypeAny = %s\n", schemaName(st.name), pureExpr)
 	}
-	return fmt.Sprintf("export const %s = %s\n", schemaName(st.name), expr)
+	return fmt.Sprintf("export const %s = %s\n", schemaName(st.name), pureExpr)
+}
+
+// wrapPureSchemaExpr annotates top-level Zod schema call expressions with /*#__PURE__*/
+// so bundlers (Vite/Rolldown/Rollup/esbuild) can tree-shake unused schemas.
+func wrapPureSchemaExpr(expr string) string {
+	trimmed := strings.TrimSpace(expr)
+	openIdx := strings.IndexByte(trimmed, '(')
+	if openIdx == -1 {
+		return trimmed
+	}
+
+	// Check if the expression is a single top-level call (matching ')' is at the very end)
+	// vs a chained call (e.g. z.string().min(1) where ')' closes before the end).
+	depth := 0
+	inSingle := false
+	inDouble := false
+	escaped := false
+	closedAtEnd := false
+	for i := openIdx; i < len(trimmed); i++ {
+		ch := trimmed[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inSingle {
+			if ch == '\\' {
+				escaped = true
+			} else if ch == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			if ch == '\\' {
+				escaped = true
+			} else if ch == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		switch ch {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				closedAtEnd = i == len(trimmed)-1
+				i = len(trimmed) // break
+			}
+		}
+	}
+
+	if closedAtEnd {
+		return "/*#__PURE__*/ " + trimmed
+	}
+	return "/*#__PURE__*/ (() => " + trimmed + ")()"
 }
 
 func (c *zodRenderContext) renderTypeExpr(st *scannedType) string {

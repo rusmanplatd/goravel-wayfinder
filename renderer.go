@@ -37,46 +37,22 @@ func RenderModuleFile(
 	b.WriteString(generatedFileHeader)
 
 	// Determine required runtime imports.
-	needQueryParams := len(endpoints) > 0
-	needApplyDefaults := false
-	needValidateParams := false
-	needRouteDef := len(endpoints) > 0
-	needFormDef := withForm && len(endpoints) > 0
-	needHttp := withHttp && len(endpoints) > 0
-	needQueryOptions := len(endpoints) > 0
+	hasEndpoints := len(endpoints) > 0
+	needFormDef := withForm && hasEndpoints
+	needHttp := withHttp && hasEndpoints
 
-	for _, ep := range endpoints {
-		if len(ep.Route.Parameters) > 0 {
-			needApplyDefaults = true
-		}
-		if ep.Route.HasOptionalParameters() {
-			needValidateParams = true
-		}
-	}
-
-	if needRouteDef || needQueryParams {
+	if hasEndpoints {
 		relImport := relativeTSImport(filePath, wayfinderIndexPath)
-		var runtimeImports []string
-		if needQueryParams {
-			runtimeImports = append(runtimeImports, "queryParams")
-		}
-		if needQueryOptions {
-			runtimeImports = append(runtimeImports, "type RouteQueryOptions")
-		}
-		if needRouteDef {
-			runtimeImports = append(runtimeImports, "type RouteDefinition")
+		runtimeImports := []string{
+			"createEndpoint",
+			"type RouteQueryOptions",
+			"type RouteDefinition",
 		}
 		if needFormDef {
 			runtimeImports = append(runtimeImports, "type RouteFormDefinition")
 		}
 		if needHttp {
 			runtimeImports = append(runtimeImports, "http", "type EndpointFetchOptions")
-		}
-		if needApplyDefaults {
-			runtimeImports = append(runtimeImports, "applyUrlDefaults")
-		}
-		if needValidateParams {
-			runtimeImports = append(runtimeImports, "validateParameters")
 		}
 		b.WriteString(fmt.Sprintf("import { %s } from '%s'\n", strings.Join(runtimeImports, ", "), relImport))
 	}
@@ -110,14 +86,12 @@ func RenderModuleFile(
 
 	// Collect type imports needed by endpoints' inferred RequestType / ResponseType.
 	usedIdents := map[string]bool{
-		"queryParams":          true,
+		"createEndpoint":       true,
 		"RouteQueryOptions":    true,
 		"RouteDefinition":      true,
 		"RouteFormDefinition":  true,
 		"EndpointFetchOptions": true,
 		"http":                 true,
-		"applyUrlDefaults":     true,
-		"validateParameters":   true,
 	}
 	for name := range endpointNames {
 		usedIdents[name] = true
@@ -245,9 +219,13 @@ func RenderModuleFile(
 			}
 		}
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf("const %s = {\n", objName))
+		b.WriteString(fmt.Sprintf("const %s: {\n", objName))
 		for _, m := range defaultMembers {
-			b.WriteString(fmt.Sprintf("    %s: Object.assign(%s, %s),\n", m, m, m))
+			b.WriteString(fmt.Sprintf("    %s: typeof %s\n", m, m))
+		}
+		b.WriteString("} = {\n")
+		for _, m := range defaultMembers {
+			b.WriteString(fmt.Sprintf("    %s,\n", m))
 		}
 		b.WriteString("}\n\n")
 		b.WriteString(fmt.Sprintf("export default %s\n", objName))
@@ -273,55 +251,78 @@ func renderEndpoint(ep EndpointSpec, withForm, withHttp bool, formatTypeRef func
 	}
 
 	argSig := buildArgsSignature(r.Parameters)
-	argCall := buildArgsCall(r.Parameters)
+	fetchArgSig := buildFetchArgsSignature(r.Parameters)
 
-	// Main function returning default method RouteDefinition.
-	b.WriteString(fmt.Sprintf(
-		"export const %s = (%s): %s => ({\n",
-		name, argSig, formatRouteDefType(defaultMethod, respTS, reqTS),
-	))
-	b.WriteString(fmt.Sprintf("    url: %s.url(%s),\n", name, argCall))
-	b.WriteString(fmt.Sprintf("    method: '%s',\n", defaultMethod))
-	b.WriteString("})\n\n")
-
-	// Definition metadata.
 	quotedMethods := make([]string, len(r.Methods))
 	for i, m := range r.Methods {
 		quotedMethods[i] = fmt.Sprintf("'%s'", m)
 	}
 	methodsLiteral := "[" + strings.Join(quotedMethods, ", ") + "]"
-	b.WriteString(fmt.Sprintf("%s.definition = {\n", name))
-	b.WriteString(fmt.Sprintf("    methods: %s,\n", methodsLiteral))
-	b.WriteString(fmt.Sprintf("    url: '%s',\n", escapeTSString(r.TemplateURL)))
-	b.WriteString(fmt.Sprintf("} satisfies RouteDefinition<%s>\n\n", methodsLiteral))
 
-	// .url(...) builder.
-	b.WriteString(fmt.Sprintf("%s.url = (%s): string => {\n", name, argSig))
-	b.WriteString(renderURLBody(name, r))
-	b.WriteString("}\n")
-
-	// Per-verb helpers (.get, .head, .post, ...).
+	// Emit typed endpoint backed by /*#__PURE__*/ createEndpoint(...) for compact output and tree-shaking.
+	b.WriteString(fmt.Sprintf("export const %s: {\n", name))
+	b.WriteString(fmt.Sprintf("    (%s): %s\n", argSig, formatRouteDefType(defaultMethod, respTS, reqTS)))
+	b.WriteString(fmt.Sprintf("    definition: RouteDefinition<%s>\n", methodsLiteral))
+	b.WriteString(fmt.Sprintf("    url: (%s) => string\n", argSig))
 	for _, m := range r.Methods {
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(
-			"%s.%s = (%s): %s => ({\n",
-			name, m, argSig, formatRouteDefType(m, respTS, reqTS),
-		))
-		b.WriteString(fmt.Sprintf("    url: %s.url(%s),\n", name, argCall))
-		b.WriteString(fmt.Sprintf("    method: '%s',\n", m))
-		b.WriteString("})\n")
+		b.WriteString(fmt.Sprintf("    %s: (%s) => %s\n", m, argSig, formatRouteDefType(m, respTS, reqTS)))
 	}
-
-	// Optional .form variants.
 	if withForm {
-		b.WriteString("\n")
-		b.WriteString(renderFormVariants(name, r, argSig, argCall))
+		defaultFormMethod := htmlFormMethod(defaultMethod)
+		b.WriteString("    form: {\n")
+		b.WriteString(fmt.Sprintf("        (%s): RouteFormDefinition<'%s'>\n", argSig, defaultFormMethod))
+		for _, m := range r.Methods {
+			b.WriteString(fmt.Sprintf("        %s: (%s) => RouteFormDefinition<'%s'>\n", m, argSig, htmlFormMethod(m)))
+		}
+		b.WriteString("    }\n")
+	}
+	if withHttp {
+		b.WriteString("    fetch: {\n")
+		b.WriteString(fmt.Sprintf(
+			"        <TResponse = %s, TBody = %s>(%s): Promise<TResponse>\n",
+			methodResponseType(defaultMethod, respTS), methodBodyType(defaultMethod, reqTS), fetchArgSig,
+		))
+		for _, m := range r.Methods {
+			b.WriteString(fmt.Sprintf(
+				"        %s: <TResponse = %s, TBody = %s>(%s) => Promise<TResponse>\n",
+				m, methodResponseType(m, respTS), methodBodyType(m, reqTS), fetchArgSig,
+			))
+		}
+		b.WriteString("    }\n")
 	}
 
-	// Optional .fetch HTTP client variants.
+	var opts []string
+	if len(r.Parameters) > 0 {
+		paramTuples := make([]string, len(r.Parameters))
+		for i, p := range r.Parameters {
+			if p.Optional {
+				paramTuples[i] = fmt.Sprintf("['%s', '%s', 1]", escapeTSString(p.Name), escapeTSString(p.Placeholder))
+			} else {
+				paramTuples[i] = fmt.Sprintf("['%s', '%s']", escapeTSString(p.Name), escapeTSString(p.Placeholder))
+			}
+		}
+		opts = append(opts, fmt.Sprintf("params: [%s]", strings.Join(paramTuples, ", ")))
+	}
+	if r.Domain != "" {
+		opts = append(opts, "domain: true")
+	}
+	if withForm {
+		opts = append(opts, "form: true")
+	}
 	if withHttp {
-		b.WriteString("\n")
-		b.WriteString(renderHttpVariants(name, r, respTS, reqTS))
+		opts = append(opts, "http")
+	}
+
+	if len(opts) > 0 {
+		b.WriteString(fmt.Sprintf(
+			"} = /*#__PURE__*/ createEndpoint('%s', %s, { %s })\n",
+			escapeTSString(r.TemplateURL), methodsLiteral, strings.Join(opts, ", "),
+		))
+	} else {
+		b.WriteString(fmt.Sprintf(
+			"} = /*#__PURE__*/ createEndpoint('%s', %s)\n",
+			escapeTSString(r.TemplateURL), methodsLiteral,
+		))
 	}
 
 	return b.String()
@@ -352,130 +353,6 @@ func formatRouteDefType(method, respTS, reqTS string) string {
 	return fmt.Sprintf("RouteDefinition<'%s', %s, %s>", method, rType, bType)
 }
 
-func renderURLBody(name string, r *Route) string {
-	var b strings.Builder
-
-	if len(r.Parameters) == 0 {
-		b.WriteString(fmt.Sprintf("    return %s.definition.url + queryParams(options)\n", name))
-		return b.String()
-	}
-
-	// Normalize shorthand / tuple args into an object.
-	if len(r.Parameters) == 1 {
-		p := r.Parameters[0]
-		b.WriteString("    if (typeof args === 'string' || typeof args === 'number') {\n")
-		b.WriteString(fmt.Sprintf("        args = { %s: args }\n", p.Name))
-		b.WriteString("    }\n\n")
-	}
-
-	b.WriteString("    if (Array.isArray(args)) {\n")
-	b.WriteString("        args = {\n")
-	for i, p := range r.Parameters {
-		b.WriteString(fmt.Sprintf("            %s: args[%d],\n", p.Name, i))
-	}
-	b.WriteString("        }\n")
-	b.WriteString("    }\n\n")
-
-	b.WriteString("    args = applyUrlDefaults(args)\n")
-
-	if r.HasOptionalParameters() {
-		var optNames []string
-		for _, p := range r.Parameters {
-			if p.Optional {
-				optNames = append(optNames, fmt.Sprintf("'%s'", p.Name))
-			}
-		}
-		b.WriteString(fmt.Sprintf("    validateParameters(args, [%s])\n", strings.Join(optNames, ", ")))
-	}
-
-	b.WriteString("\n    const parsedArgs = {\n")
-	for _, p := range r.Parameters {
-		if r.AllParametersOptional() {
-			b.WriteString(fmt.Sprintf("        %s: args?.%s,\n", p.Name, p.Name))
-		} else {
-			b.WriteString(fmt.Sprintf("        %s: args.%s,\n", p.Name, p.Name))
-		}
-	}
-	b.WriteString("    }\n\n")
-
-	b.WriteString(fmt.Sprintf("    const resolved = %s.definition.url\n", name))
-	for _, p := range r.Parameters {
-		if p.Optional {
-			b.WriteString(fmt.Sprintf("        .replace('%s', parsedArgs.%s?.toString() ?? '')\n", escapeTSString(p.Placeholder), p.Name))
-		} else {
-			b.WriteString(fmt.Sprintf("        .replace('%s', parsedArgs.%s.toString())\n", escapeTSString(p.Placeholder), p.Name))
-		}
-	}
-	if r.HasOptionalParameters() {
-		if r.Domain != "" {
-			b.WriteString("        .replace(/([^/])\\/\\//g, '$1/')\n")
-		} else {
-			b.WriteString("        .replace(/\\/+/g, '/')\n")
-		}
-	}
-	b.WriteString("        .replace(/\\/+$/, '')\n\n")
-
-	if r.Domain != "" {
-		b.WriteString("    return resolved + queryParams(options)\n")
-	} else {
-		b.WriteString("    return (resolved || '/') + queryParams(options)\n")
-	}
-
-	return b.String()
-}
-
-func renderFormVariants(name string, r *Route, argSig, argCall string) string {
-	var b strings.Builder
-	defaultMethod := r.DefaultMethod()
-	defaultFormMethod := htmlFormMethod(defaultMethod)
-
-	// Main .form function.
-	b.WriteString(fmt.Sprintf(
-		"const %sForm = (%s): RouteFormDefinition<'%s'> => ({\n",
-		name, argSig, defaultFormMethod,
-	))
-	b.WriteString(renderFormReturnBody(name, r.Parameters, defaultMethod, defaultFormMethod))
-	b.WriteString("})\n")
-
-	// Per-verb form helpers (e.g. update.form.put, update.form.patch).
-	for _, m := range r.Methods {
-		fm := htmlFormMethod(m)
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(
-			"%sForm.%s = (%s): RouteFormDefinition<'%s'> => ({\n",
-			name, m, argSig, fm,
-		))
-		b.WriteString(renderFormReturnBody(name, r.Parameters, m, fm))
-		b.WriteString("})\n")
-	}
-
-	b.WriteString(fmt.Sprintf("\n%s.form = %sForm\n", name, name))
-	return b.String()
-}
-
-func renderFormReturnBody(name string, params []Parameter, httpMethod, formMethod string) string {
-	if httpMethod == formMethod {
-		return fmt.Sprintf(
-			"    action: %s.url(%s),\n    method: '%s',\n",
-			name, buildArgsCall(params), formMethod,
-		)
-	}
-
-	spoofOpts := fmt.Sprintf(
-		"{\n        [options?.mergeQuery ? 'mergeQuery' : 'query']: {\n            _method: '%s',\n            ...(options?.query ?? options?.mergeQuery ?? {}),\n        },\n    }",
-		strings.ToUpper(httpMethod),
-	)
-
-	var urlCall string
-	if len(params) == 0 {
-		urlCall = fmt.Sprintf("%s.url(%s)", name, spoofOpts)
-	} else {
-		urlCall = fmt.Sprintf("%s.url(args, %s)", name, spoofOpts)
-	}
-
-	return fmt.Sprintf("    action: %s,\n    method: '%s',\n", urlCall, formMethod)
-}
-
 func htmlFormMethod(httpMethod string) string {
 	switch httpMethod {
 	case "get", "head":
@@ -483,46 +360,6 @@ func htmlFormMethod(httpMethod string) string {
 	default:
 		return "post"
 	}
-}
-
-func renderHttpVariants(name string, r *Route, respTS, reqTS string) string {
-	var b strings.Builder
-	defaultMethod := r.DefaultMethod()
-	fetchArgSig := buildFetchArgsSignature(r.Parameters)
-	routeCallArgs := "{ query, mergeQuery }"
-	if len(r.Parameters) > 0 {
-		routeCallArgs = "args, { query, mergeQuery }"
-	}
-
-	// Main .fetch function using the route's default HTTP method.
-	b.WriteString(fmt.Sprintf(
-		"const %sFetch = <TResponse = %s, TBody = %s>(%s): Promise<TResponse> => {\n",
-		name, methodResponseType(defaultMethod, respTS), methodBodyType(defaultMethod, reqTS), fetchArgSig,
-	))
-	b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
-	b.WriteString(fmt.Sprintf(
-		"    return (client ?? http).request<TResponse, TBody>(%s(%s) as unknown as RouteDefinition<'%s', TResponse, TBody>, requestOptions)\n",
-		name, routeCallArgs, defaultMethod,
-	))
-	b.WriteString("}\n")
-
-	// Per-verb fetch helpers (e.g. update.fetch.put, update.fetch.patch).
-	for _, m := range r.Methods {
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(
-			"%sFetch.%s = <TResponse = %s, TBody = %s>(%s): Promise<TResponse> => {\n",
-			name, m, methodResponseType(m, respTS), methodBodyType(m, reqTS), fetchArgSig,
-		))
-		b.WriteString("    const { client, query, mergeQuery, ...requestOptions } = options ?? {}\n")
-		b.WriteString(fmt.Sprintf(
-			"    return (client ?? http).request<TResponse, TBody>(%s.%s(%s) as unknown as RouteDefinition<'%s', TResponse, TBody>, requestOptions)\n",
-			name, m, routeCallArgs, m,
-		))
-		b.WriteString("}\n")
-	}
-
-	b.WriteString(fmt.Sprintf("\n%s.fetch = %sFetch\n", name, name))
-	return b.String()
 }
 
 func buildArgsParamType(params []Parameter) (string, bool) {
@@ -570,13 +407,6 @@ func buildFetchArgsSignature(params []Parameter) string {
 		return fmt.Sprintf("args?: %s, options?: EndpointFetchOptions<TBody>", argType)
 	}
 	return fmt.Sprintf("args: %s, options?: EndpointFetchOptions<TBody>", argType)
-}
-
-func buildArgsCall(params []Parameter) string {
-	if len(params) == 0 {
-		return "options"
-	}
-	return "args, options"
 }
 
 func relativeTSImport(fromFile, toFile string) string {

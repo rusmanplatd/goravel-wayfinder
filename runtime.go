@@ -42,6 +42,19 @@ export type RouteFormDefinition<TMethod extends Method> = {
     method: TMethod;
 };
 
+export type EndpointParamTuple = readonly [
+    name: string,
+    placeholder: string,
+    optional?: 1,
+];
+
+export interface EndpointOptions {
+    params?: readonly EndpointParamTuple[];
+    domain?: boolean;
+    form?: boolean;
+    http?: import('./http').HttpClient;
+}
+
 export type UrlDefaults = Record<string, string | number | boolean>;
 
 let urlDefaults: UrlDefaults = {};
@@ -158,6 +171,145 @@ export const queryParams = (options?: RouteQueryOptions): string => {
 
     const serialized = params.toString();
     return serialized.length > 0 ? ` + "`" + `?${serialized}` + "`" + ` : '';
+};
+
+const htmlFormMethod = (httpMethod: Method): 'get' | 'post' =>
+    httpMethod === 'get' || httpMethod === 'head' ? 'get' : 'post';
+
+export const createEndpoint = <T = any>(
+    templateUrl: string,
+    methods: readonly Method[],
+    config?: EndpointOptions,
+): T => {
+    const defaultMethod = methods[0];
+    const params = config?.params;
+    const hasParams = Boolean(params && params.length > 0);
+    const hasDomain = Boolean(config?.domain);
+    const optionalNames = hasParams
+        ? params!.filter((p) => p[2] === 1).map((p) => p[0])
+        : [];
+
+    const buildUrl = (...callArgs: any[]): string => {
+        if (!hasParams) {
+            return templateUrl + queryParams(callArgs[0]);
+        }
+
+        let args = callArgs[0];
+        const options = callArgs[1];
+
+        if (
+            params!.length === 1 &&
+            (typeof args === 'string' || typeof args === 'number')
+        ) {
+            args = { [params![0][0]]: args };
+        }
+
+        if (Array.isArray(args)) {
+            const mapped: Record<string, unknown> = {};
+            for (let i = 0; i < params!.length; i++) {
+                mapped[params![i][0]] = args[i];
+            }
+            args = mapped;
+        }
+
+        args = applyUrlDefaults(args);
+
+        if (optionalNames.length > 0) {
+            validateParameters(args, optionalNames);
+        }
+
+        let resolved = templateUrl;
+        for (const [name, placeholder, optional] of params!) {
+            const val = args?.[name];
+            resolved = resolved.replace(
+                placeholder,
+                optional ? (val?.toString() ?? '') : val.toString(),
+            );
+        }
+
+        if (optionalNames.length > 0) {
+            resolved = hasDomain
+                ? resolved.replace(/([^/])\/\//g, '$1/')
+                : resolved.replace(/\/+/g, '/');
+        }
+
+        resolved = resolved.replace(/\/+$/, '');
+
+        if (hasDomain) {
+            return resolved + queryParams(options);
+        }
+
+        return (resolved || '/') + queryParams(options);
+    };
+
+    const makeRoute = (method: Method) => (...callArgs: any[]) => ({
+        url: buildUrl(...callArgs),
+        method,
+    });
+
+    const fn: any = makeRoute(defaultMethod);
+    fn.definition = {
+        methods: [...methods],
+        url: templateUrl,
+    };
+    fn.url = buildUrl;
+
+    for (const m of methods) {
+        fn[m] = makeRoute(m);
+    }
+
+    if (config?.form) {
+        const makeForm = (httpMethod: Method) => (...callArgs: any[]) => {
+            const formMethod = htmlFormMethod(httpMethod);
+            if (httpMethod === formMethod) {
+                return {
+                    action: buildUrl(...callArgs),
+                    method: formMethod,
+                };
+            }
+
+            const options = hasParams ? callArgs[1] : callArgs[0];
+            const spoofOpts: RouteQueryOptions = {
+                [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+                    _method: httpMethod.toUpperCase(),
+                    ...(options?.query ?? options?.mergeQuery ?? {}),
+                },
+            };
+
+            return {
+                action: hasParams
+                    ? buildUrl(callArgs[0], spoofOpts)
+                    : buildUrl(spoofOpts),
+                method: formMethod,
+            };
+        };
+
+        const formFn: any = makeForm(defaultMethod);
+        for (const m of methods) {
+            formFn[m] = makeForm(m);
+        }
+        fn.form = formFn;
+    }
+
+    if (config?.http) {
+        const defaultClient = config.http;
+        const makeFetch = (method: Method) => (...callArgs: any[]) => {
+            const rawOpts = (hasParams ? callArgs[1] : callArgs[0]) ?? {};
+            const { client, query, mergeQuery, ...requestOptions } = rawOpts;
+            const routeDef = hasParams
+                ? fn[method](callArgs[0], { query, mergeQuery })
+                : fn[method]({ query, mergeQuery });
+            return (client ?? defaultClient).request(routeDef, requestOptions);
+        };
+
+        const fetchFn: any = makeFetch(defaultMethod);
+        for (const m of methods) {
+            fetchFn[m] = makeFetch(m);
+        }
+        fn.fetch = fetchFn;
+    }
+
+    return fn as T;
 };
 
 export * from './http';

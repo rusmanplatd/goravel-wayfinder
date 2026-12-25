@@ -139,13 +139,13 @@ func TestWayfinderGenerateEndToEnd(t *testing.T) {
 	postCtrlBytes, err := os.ReadFile(filepath.Join(outDir, "actions", "app", "http", "controllers", "PostController.ts"))
 	require.NoError(t, err)
 	postCtrl := string(postCtrlBytes)
-	assert.Contains(t, postCtrl, "export const deleteMethod =")
-	assert.Contains(t, postCtrl, "update.form = updateForm")
-	assert.Contains(t, postCtrl, "_method: 'PUT'")
-	assert.Contains(t, postCtrl, "_method: 'PATCH'")
-	assert.Contains(t, postCtrl, "update.fetch = updateFetch")
-	assert.Contains(t, postCtrl, "updateFetch.patch =")
-	assert.Contains(t, postCtrl, "deleteMethod.fetch = deleteMethodFetch")
+	assert.Contains(t, postCtrl, "export const deleteMethod: {")
+	assert.Contains(t, postCtrl, "/*#__PURE__*/ createEndpoint('/posts/{id}', ['put', 'patch'], { params: [['id', '{id}']], form: true, http })")
+	assert.Contains(t, postCtrl, "/*#__PURE__*/ createEndpoint('/posts/{id}', ['delete'], { params: [['id', '{id}']], form: true, http })")
+	assert.Contains(t, postCtrl, "form: {")
+	assert.Contains(t, postCtrl, "fetch: {")
+	assert.Contains(t, postCtrl, "patch: <TResponse = unknown, TBody = unknown>")
+	assert.NotContains(t, postCtrl, "Object.assign(")
 
 	// Type-check generated TypeScript using tsc if installed in the environment.
 	if tscPath, err := exec.LookPath("tsc"); err == nil {
@@ -198,7 +198,7 @@ func TestWayfinderSkipFlags(t *testing.T) {
 	// Without WithHttp, .fetch helpers are omitted from generated action files while wayfinder/http.ts still exists.
 	postCtrlBytes, err := os.ReadFile(filepath.Join(outDir2, "actions", "app", "http", "controllers", "PostController.ts"))
 	require.NoError(t, err)
-	assert.NotContains(t, string(postCtrlBytes), ".fetch =")
+	assert.NotContains(t, string(postCtrlBytes), "fetch: {")
 }
 
 func TestRenderDomainRoute(t *testing.T) {
@@ -222,10 +222,8 @@ func TestRenderDomainRoute(t *testing.T) {
 		false,
 	)
 
-	assert.Contains(t, out, "url: '//{tenant}.example.com/projects/{id}'")
+	assert.Contains(t, out, "/*#__PURE__*/ createEndpoint('//{tenant}.example.com/projects/{id}', ['get', 'head'], { params: [['tenant', '{tenant}'], ['id', '{id}']], domain: true, form: true })")
 	assert.Contains(t, out, "tenant: string | number, id: string | number")
-	assert.Contains(t, out, ".replace('{tenant}', parsedArgs.tenant.toString())")
-	assert.Contains(t, out, ".replace('{id}', parsedArgs.id.toString())")
 }
 
 func TestGeneratedTypeScriptRuntime(t *testing.T) {

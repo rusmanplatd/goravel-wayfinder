@@ -141,7 +141,7 @@ func (r *CheckoutRequest) Rules(ctx any) map[string]any {
 	// External FormRequest schema generated with rules
 	extReqSchema, err := os.ReadFile(filepath.Join(schemasDir, "github.com", "acme", "goravel-billing", "http", "requests", "index.ts"))
 	require.NoError(t, err)
-	assert.Contains(t, string(extReqSchema), "export const CreateInvoiceSchema = z.object({")
+	assert.Contains(t, string(extReqSchema), "export const CreateInvoiceSchema = /*#__PURE__*/ z.object({")
 	assert.Contains(t, string(extReqSchema), "amount: z.number().int().min(1),")
 
 	// Cross-package schema import from app request to external package model

@@ -143,26 +143,26 @@ func (c *PostController) Destroy(ctx any) any {
 	assert.Contains(t, postCtrl, "import type { ApiResponse, PostResponse } from '../../../../types/app/http/responses'")
 
 	// Verify RouteDefinition generics
-	assert.Contains(t, postCtrl, "export const index = (options?: RouteQueryOptions): RouteDefinition<'get', PostResponse[], unknown>")
-	assert.Contains(t, postCtrl, "index.head = (options?: RouteQueryOptions): RouteDefinition<'head'>")
-	assert.Contains(t, postCtrl, "export const show = (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'get', ApiResponse<PostResponse>, unknown>")
-	assert.Contains(t, postCtrl, "export const store = (options?: RouteQueryOptions): RouteDefinition<'post', PostResponse, StorePostRequest>")
-	assert.Contains(t, postCtrl, "export const update = (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'put', PostResponse, UpdatePostRequest>")
-	assert.Contains(t, postCtrl, "export const destroy = (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'delete'>")
+	assert.Contains(t, postCtrl, "export const index: {\n    (options?: RouteQueryOptions): RouteDefinition<'get', PostResponse[], unknown>")
+	assert.Contains(t, postCtrl, "head: (options?: RouteQueryOptions) => RouteDefinition<'head'>")
+	assert.Contains(t, postCtrl, "export const show: {\n    (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'get', ApiResponse<PostResponse>, unknown>")
+	assert.Contains(t, postCtrl, "export const store: {\n    (options?: RouteQueryOptions): RouteDefinition<'post', PostResponse, StorePostRequest>")
+	assert.Contains(t, postCtrl, "export const update: {\n    (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'put', PostResponse, UpdatePostRequest>")
+	assert.Contains(t, postCtrl, "export const destroy: {\n    (args: { id: string | number } | [id: string | number] | string | number, options?: RouteQueryOptions): RouteDefinition<'delete'>")
 
 	// Verify .fetch() default generic parameters
-	assert.Contains(t, postCtrl, "const indexFetch = <TResponse = PostResponse[], TBody = unknown>")
-	assert.Contains(t, postCtrl, "const showFetch = <TResponse = ApiResponse<PostResponse>, TBody = unknown>")
-	assert.Contains(t, postCtrl, "const storeFetch = <TResponse = PostResponse, TBody = StorePostRequest>")
-	assert.Contains(t, postCtrl, "const updateFetch = <TResponse = PostResponse, TBody = UpdatePostRequest>")
-	assert.Contains(t, postCtrl, "updateFetch.patch = <TResponse = PostResponse, TBody = UpdatePostRequest>")
+	assert.Contains(t, postCtrl, "<TResponse = PostResponse[], TBody = unknown>(options?: EndpointFetchOptions<TBody>): Promise<TResponse>")
+	assert.Contains(t, postCtrl, "<TResponse = ApiResponse<PostResponse>, TBody = unknown>(args: { id: string | number } | [id: string | number] | string | number, options?: EndpointFetchOptions<TBody>): Promise<TResponse>")
+	assert.Contains(t, postCtrl, "<TResponse = PostResponse, TBody = StorePostRequest>(options?: EndpointFetchOptions<TBody>): Promise<TResponse>")
+	assert.Contains(t, postCtrl, "<TResponse = PostResponse, TBody = UpdatePostRequest>(args: { id: string | number } | [id: string | number] | string | number, options?: EndpointFetchOptions<TBody>): Promise<TResponse>")
+	assert.Contains(t, postCtrl, "patch: <TResponse = PostResponse, TBody = UpdatePostRequest>(args: { id: string | number } | [id: string | number] | string | number, options?: EndpointFetchOptions<TBody>) => Promise<TResponse>")
 
 	// Named routes should also carry inferred types
 	postsRouteBytes, err := os.ReadFile(filepath.Join(outDir, "routes", "posts", "index.ts"))
 	require.NoError(t, err)
 	postsRoute := string(postsRouteBytes)
 	assert.Contains(t, postsRoute, "import type { StorePostRequest, UpdatePostRequest } from '../../types/app/http/requests'")
-	assert.Contains(t, postsRoute, "const storeFetch = <TResponse = PostResponse, TBody = StorePostRequest>")
+	assert.Contains(t, postsRoute, "<TResponse = PostResponse, TBody = StorePostRequest>(options?: EndpointFetchOptions<TBody>): Promise<TResponse>")
 
 	// Type-check generated files + consumer usage (including @ts-expect-error negative checks!) with tsc --strict.
 	if tscPath, err := exec.LookPath("tsc"); err == nil {
