@@ -11,11 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
-	require.NoError(t, writeFileWithDirs(path, content))
+	require.NoError(t, target.WriteFileWithDirs(path, content))
 }
 
 func TestEndpointRequestResponseTypeInference(t *testing.T) {

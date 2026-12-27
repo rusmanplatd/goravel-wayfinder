@@ -3,9 +3,15 @@ package contracts
 const (
 	TargetTypeScript = "ts"
 	TargetDart       = "dart"
+	TargetKotlin     = "kotlin"
+	TargetGo         = "go"
+	TargetSwift      = "swift"
+	TargetJava       = "java"
+	TargetSpring     = "spring"
 )
 
-// TargetGenerateOptions configures overrides for a single generation target (e.g. "ts" or "dart").
+// TargetGenerateOptions configures overrides for a single generation target
+// (e.g. "ts", "dart", "kotlin", "go", "swift").
 // Zero/nil values inherit from the top-level GenerateOptions or config/wayfinder.go defaults.
 type TargetGenerateOptions struct {
 	Path               string
@@ -19,8 +25,9 @@ type TargetGenerateOptions struct {
 	PackageName        string
 	PackageVersion     string
 	PackageDescription string
-	DioVersion         string
-	SdkConstraint      string
+	// Options holds language-specific settings (e.g. "dio_version", "sdk_constraint",
+	// "kotlin_package", "retrofit_version", "module_path", "go_version", "swift_tools_version").
+	Options map[string]any
 }
 
 // GenerateOptions configures a single Wayfinder generation run.
@@ -55,7 +62,7 @@ type TargetResult struct {
 }
 
 // GenerateResult summarizes the files produced by a Wayfinder generation run.
-// For backward compatibility, top-level fields reflect the primary target.
+// Top-level fields reflect the primary target.
 type GenerateResult struct {
 	OutputPath     string
 	ActionsCount   int

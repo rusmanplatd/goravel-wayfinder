@@ -7,8 +7,8 @@ import (
 func init() {
 	config := facades.Config()
 	config.Add("wayfinder", map[string]any{
-		// Base output directory relative to the application root (or absolute).
-		"path": "resources/js",
+		// Base output directory for the default "ts" target (overridable per target below).
+		"path": "resources/wayfinder/ts",
 
 		// Skip generating controller action files.
 		"skip_actions": false,
@@ -16,19 +16,19 @@ func init() {
 		// Skip generating named route files.
 		"skip_routes": false,
 
-		// Skip generating TypeScript types for models, HTTP requests, responses, etc.
+		// Skip generating typed models/enums for models, HTTP requests, responses, etc.
 		"skip_types": false,
 
-		// Skip generating Zod validation schemas for models and FormRequests.
+		// Skip generating Zod validation schemas for models and FormRequests (TypeScript target).
 		"skip_schemas": false,
 
-		// Generate HTML form variants (.form) with method spoofing.
+		// Generate HTML form variants (.form) with method spoofing (TypeScript target).
 		"with_form": true,
 
-		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes.
+		// Generate fetch-based HTTP client helpers (.fetch) on actions and routes (TypeScript target).
 		"with_http": true,
 
-		// Generate an interactive HTML file explorer at <path>/wayfinder/explorer.html.
+		// Generate an interactive HTML file explorer at <path>/wayfinder/explorer.html (TypeScript target).
 		"with_docs": true,
 
 		// Go source directories, globs, or external Go module package paths (supports "..." suffix)
@@ -54,21 +54,46 @@ func init() {
 		"ignore_routes": []string{},
 
 		// Optional multi-target configuration. When omitted or empty, Wayfinder
-		// defaults to generating only the "ts" target using the top-level options above.
-		// Supported targets: "ts", "dart".
+		// defaults to generating only the "ts" target.
+		// Supported targets: "ts", "dart", "kotlin", "go" ("golang"), "swift", "java" ("apache-httpclient"), "spring" ("spring-restclient").
 		//
 		// Example:
 		// "targets": map[string]any{
 		// 	"ts": map[string]any{
-		// 		"path": "resources/js",
+		// 		"path": "resources/wayfinder/ts",
 		// 	},
 		// 	"dart": map[string]any{
-		// 		"path":                "resources/dart",
+		// 		"path":                "resources/wayfinder/dart",
 		// 		"package_name":        "wayfinder_client",
 		// 		"package_version":     "0.1.0",
 		// 		"package_description": "Auto-generated Goravel Wayfinder Dart/Dio client.",
 		// 		"dio_version":         "^5.7.0",
 		// 		"sdk_constraint":      ">=3.0.0 <4.0.0",
+		// 	},
+		// 	"kotlin": map[string]any{
+		// 		"path":             "resources/wayfinder/kotlin",
+		// 		"kotlin_package":   "com.example.wayfinder",
+		// 		"retrofit_version": "2.11.0",
+		// 	},
+		// 	"go": map[string]any{
+		// 		"path":        "resources/wayfinder/go",
+		// 		"module_path": "github.com/example/wayfinder-client",
+		// 		"go_version":  "1.22",
+		// 	},
+		// 	"swift": map[string]any{
+		// 		"path":                "resources/wayfinder/swift",
+		// 		"package_name":        "WayfinderClient",
+		// 		"swift_tools_version": "5.9",
+		// 	},
+		// 	"java": map[string]any{
+		// 		"path":                "resources/wayfinder/java",
+		// 		"java_package":        "com.example.wayfinder",
+		// 		"httpclient5_version": "5.4.1",
+		// 	},
+		// 	"spring": map[string]any{
+		// 		"path":           "resources/wayfinder/spring",
+		// 		"java_package":   "com.example.wayfinder",
+		// 		"spring_version": "6.2.1",
 		// 	},
 		// },
 	})

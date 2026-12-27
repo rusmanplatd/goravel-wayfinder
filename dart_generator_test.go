@@ -11,13 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
 func TestMultiTargetTypeScriptAndDartEndToEnd(t *testing.T) {
 	rootDir := t.TempDir()
 
 	// Models with orm.Model, time.Time, enums, and nested structs.
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "models", "article.go"), `package models
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "models", "article.go"), `package models
 
 import (
 	"time"
@@ -41,7 +43,7 @@ type Article struct {
 `))
 
 	// FormRequest with Rules().
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "http", "requests", "article_request.go"), `package requests
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "http", "requests", "article_request.go"), `package requests
 
 type UpsertArticleRequest struct {
 	Title string `+"`json:\"title\"`"+`
@@ -55,7 +57,7 @@ func (r *UpsertArticleRequest) Rules(ctx any) map[string]any {
 `))
 
 	// Generic response wrapper.
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "http", "responses", "list_response.go"), `package responses
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "http", "responses", "list_response.go"), `package responses
 
 type ListResponse[T any] struct {
 	Items []T `+"`json:\"items\"`"+`
@@ -64,7 +66,7 @@ type ListResponse[T any] struct {
 `))
 
 	// Controller wiring requests, models, and generic responses.
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "http", "controllers", "article_controller.go"), `package controllers
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "http", "controllers", "article_controller.go"), `package controllers
 
 import (
 	"example.com/blog/app/http/requests"

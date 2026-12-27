@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/typescript"
 )
 
 type stubRouter struct {
@@ -202,8 +204,8 @@ func TestWayfinderSkipFlags(t *testing.T) {
 }
 
 func TestRenderDomainRoute(t *testing.T) {
-	tmpl, params := ExtractParameters("{tenant}.example.com", "/projects/{id}")
-	r := &Route{
+	tmpl, params := ir.ExtractParameters("{tenant}.example.com", "/projects/{id}")
+	r := &ir.Route{
 		Domain:      "{tenant}.example.com",
 		Path:        "/projects/{id}",
 		TemplateURL: tmpl,
@@ -212,10 +214,10 @@ func TestRenderDomainRoute(t *testing.T) {
 		Parameters:  params,
 	}
 
-	out := RenderModuleFile(
+	out := typescript.RenderModuleFile(
 		"/tmp/out/routes/tenant/projects/index.ts",
 		"/tmp/out/wayfinder/index.ts",
-		[]EndpointSpec{{ExportName: "show", Route: r}},
+		[]typescript.EndpointSpec{{ExportName: "show", Route: r}},
 		nil,
 		"projects",
 		true,

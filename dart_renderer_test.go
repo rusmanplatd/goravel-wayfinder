@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
 func TestGenerateDartActionsAndNamedRoutes(t *testing.T) {
@@ -81,20 +83,20 @@ func TestGenerateDartActionsAndNamedRoutes(t *testing.T) {
 func TestGenerateDartTypedEndpointWiring(t *testing.T) {
 	rootDir := t.TempDir()
 
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "models", "post.go"), `package models
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "models", "post.go"), `package models
 
 type Post struct {
 	ID    uint   `+"`json:\"id\"`"+`
 	Title string `+"`json:\"title\"`"+`
 }
 `))
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "http", "requests", "post_request.go"), `package requests
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "http", "requests", "post_request.go"), `package requests
 
 type CreatePostRequest struct {
 	Title string `+"`json:\"title\"`"+`
 }
 `))
-	require.NoError(t, writeFileWithDirs(filepath.Join(rootDir, "app", "http", "controllers", "post_controller.go"), `package controllers
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(rootDir, "app", "http", "controllers", "post_controller.go"), `package controllers
 
 import (
 	"example.com/app/app/http/requests"

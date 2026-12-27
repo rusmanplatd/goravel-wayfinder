@@ -20,7 +20,7 @@
 - **Full Goravel routing support**: `GET|HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `ANY`, `Resource()` expansion, `{param}`, `{param?}`, `:param`, `*wildcard`, and `{subdomain}.example.com` domain routing
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
 - **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
-- **Multi-target generation & Flutter/Dart + Dio package support** — generate TypeScript and a standalone, publishable Dart/Flutter package (`pubspec.yaml`, plain null-safe Dart models with `fromJson`/`toJson`/`copyWith` and `DateTime` parsing, Dart 3 enums, `WayfinderHttpClient` wrapping `dio`, `WayfinderHttpException` with 422 validation errors, and typed actions & named routes) in a single run
+- **Multi-target generation (`ts`, `dart`, `kotlin`, `go`/`golang`, `swift`, `java`/`apache-httpclient`, `spring`/`spring-restclient`)** — generate TypeScript (`fetch`), Flutter/Dart (`dio`), Kotlin (`Retrofit` + Coroutines + `kotlinx.serialization`), Go (`net/http` stdlib), Swift (`URLSession` + `async/await` + `Codable`/`Sendable`), Java (Apache HttpClient 5 + Jackson), and Spring (Spring 6.1+ `RestClient` + Jackson) standalone client packages in a single run from one shared route & Go AST scan
 - **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` powered by Monaco Editor (with automatic offline fallback) to browse generated files, exported symbols, and routes with search, copy-import helpers, and light/dark themes
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
@@ -47,8 +47,8 @@ go run . artisan wayfinder:generate
 
 | Flag | Description |
 | --- | --- |
-| `--path=<dir>` | Override the base output directory (default: `resources/js` for `ts`, `resources/dart` for `dart`) |
-| `--target=<targets>` | Comma-separated generation targets to run (`ts`, `dart`, or `ts,dart`; defaults to configured `targets` or `ts`) |
+| `--path=<dir>` | Override the base output directory (default: `resources/wayfinder/<target>`, e.g. `resources/wayfinder/ts`, `resources/wayfinder/dart`, `resources/wayfinder/kotlin`, `resources/wayfinder/go`, `resources/wayfinder/swift`) |
+| `--target=<targets>` | Comma-separated generation targets to run (`ts`, `dart`, `kotlin`, `go`/`golang`, `swift`, `java`/`apache-httpclient`, `spring`/`spring-restclient`; defaults to configured `targets` or `ts`) |
 | `--skip-actions` | Skip generating controller action files (`actions/`) |
 | `--skip-routes` | Skip generating named route files (`routes/`) |
 | `--skip-types` | Skip generating TypeScript types (`types/`) for models, requests, and responses |

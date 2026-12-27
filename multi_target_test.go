@@ -1,13 +1,18 @@
 package wayfinder
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	contractsconfig "github.com/goravel/framework/contracts/config"
+	contractshttp "github.com/goravel/framework/contracts/http"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
 type stubConfig struct {
@@ -104,7 +109,7 @@ func TestResolveOptionsMultiTargetConfigAndOverrides(t *testing.T) {
 	assert.True(t, dartTarget.WithHttp)
 	assert.Equal(t, "api_client", dartTarget.PackageName)
 	assert.Equal(t, "1.2.3", dartTarget.PackageVersion)
-	assert.Equal(t, "^5.8.0", dartTarget.DioVersion)
+	assert.Equal(t, "^5.8.0", dartTarget.OptionString("dio_version", ""))
 }
 
 func TestResolveOptionsSingleDartTargetWithPath(t *testing.T) {
@@ -126,5 +131,118 @@ func TestResolveOptionsRejectsUnsupportedTarget(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `unsupported target "python"`)
-	assert.Contains(t, err.Error(), "ts, dart")
+	assert.Contains(t, err.Error(), "ts, dart, kotlin, go, swift, java, spring")
+}
+
+func TestResolveOptionsUniformDefaultsAndGolangAlias(t *testing.T) {
+	wf := NewWayfinder(nil, &stubRouter{})
+	resolved, err := wf.resolveOptions(contracts.GenerateOptions{
+		Targets: []string{"ts", "dart", "kotlin", "golang", "go", "swift", "apache-httpclient", "java", "spring-restclient", "spring"},
+	})
+	require.NoError(t, err)
+	require.Len(t, resolved.Targets, 7)
+
+	expected := map[string]string{
+		contracts.TargetTypeScript: "resources/wayfinder/ts",
+		contracts.TargetDart:       "resources/wayfinder/dart",
+		contracts.TargetKotlin:     "resources/wayfinder/kotlin",
+		contracts.TargetGo:         "resources/wayfinder/go",
+		contracts.TargetSwift:      "resources/wayfinder/swift",
+		contracts.TargetJava:       "resources/wayfinder/java",
+		contracts.TargetSpring:     "resources/wayfinder/spring",
+	}
+	for _, tgt := range resolved.Targets {
+		assert.Equal(t, expected[tgt.Target], tgt.Path)
+	}
+}
+
+func TestGenerateAllFiveTargetsInOneRun(t *testing.T) {
+	projectRoot := t.TempDir()
+	origWD, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(projectRoot))
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(projectRoot, "app", "models", "post.go"), `package models
+
+import "time"
+
+type Post struct {
+	ID        uint64     `+"`json:\"id\"`"+`
+	Title     string     `+"`json:\"title\"`"+`
+	CreatedAt *time.Time `+"`json:\"created_at,omitempty\"`"+`
+}
+`))
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(projectRoot, "app", "http", "requests", "store_post.go"), `package requests
+
+type StorePostRequest struct {
+	Title string `+"`json:\"title\"`"+`
+}
+`))
+	require.NoError(t, target.WriteFileWithDirs(filepath.Join(projectRoot, "app", "http", "controllers", "post_controller.go"), `package controllers
+
+import (
+	"github.com/acme/app/app/http/requests"
+	"github.com/acme/app/app/models"
+)
+
+type PostController struct{}
+
+func (c *PostController) Show(ctx any) any {
+	var post models.Post
+	return ctx.Response().Success().Json(post)
+}
+
+func (c *PostController) Store(ctx any) any {
+	var req requests.StorePostRequest
+	_ = ctx.Request().ValidateRequest(&req)
+	var post models.Post
+	return ctx.Response().Json(201, post)
+}
+`))
+
+	infos := []contractshttp.Info{
+		{Method: "GET|HEAD", Path: "/posts/{id}", Name: "posts.show", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Show-fm"},
+		{Method: "POST", Path: "/posts", Name: "posts.store", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Store-fm"},
+	}
+
+	wf := NewWayfinder(nil, &stubRouter{infos: infos})
+	res, err := wf.Generate(contracts.GenerateOptions{
+		Targets:      []string{"ts", "dart", "kotlin", "golang", "swift", "apache-httpclient", "spring-restclient"},
+		ModulePrefix: "github.com/acme/app",
+		TargetOptions: map[string]contracts.TargetGenerateOptions{
+			contracts.TargetKotlin: {
+				Options: map[string]any{"kotlin_package": "com.acme.api"},
+			},
+			contracts.TargetGo: {
+				Options: map[string]any{"module_path": "github.com/acme/wayfinder-go-client"},
+			},
+			contracts.TargetSwift: {
+				PackageName: "AcmeSwiftClient",
+			},
+			contracts.TargetJava: {
+				Options: map[string]any{"java_package": "com.acme.java"},
+			},
+			contracts.TargetSpring: {
+				Options: map[string]any{"java_package": "com.acme.spring"},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Targets, 7)
+
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "ts", "wayfinder", "index.ts"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "dart", "pubspec.yaml"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "kotlin", "build.gradle.kts"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "go", "go.mod"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "swift", "Package.swift"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "java", "build.gradle.kts"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "spring", "build.gradle.kts"))
+
+	// Verify generated Go package compiles cleanly.
+	goDir := filepath.Join(projectRoot, "resources", "wayfinder", "go")
+	cmd := exec.Command("go", "build", "./...")
+	cmd.Dir = goDir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "generated Go module failed go build: %s", string(out))
 }
