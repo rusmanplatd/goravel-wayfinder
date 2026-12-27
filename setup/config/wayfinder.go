@@ -55,7 +55,7 @@ func init() {
 
 		// Optional multi-target configuration. When omitted or empty, Wayfinder
 		// defaults to generating only the "ts" target.
-		// Supported targets: "ts", "dart", "kotlin", "go" ("golang"), "swift", "java" ("apache-httpclient"), "spring" ("spring-restclient").
+		// Supported targets: "ts", "dart", "kotlin", "ktor" ("kotlin-ktor"), "go" ("golang"), "swift", "alamofire" ("swift-alamofire"), "java" ("apache-httpclient"), "spring" ("spring-restclient").
 		//
 		// Example:
 		// "targets": map[string]any{
@@ -75,6 +75,11 @@ func init() {
 		// 		"kotlin_package":   "com.example.wayfinder",
 		// 		"retrofit_version": "2.11.0",
 		// 	},
+		// 	"ktor": map[string]any{
+		// 		"path":           "resources/wayfinder/ktor",
+		// 		"kotlin_package": "com.example.wayfinder",
+		// 		"ktor_version":   "3.1.0",
+		// 	},
 		// 	"go": map[string]any{
 		// 		"path":        "resources/wayfinder/go",
 		// 		"module_path": "github.com/example/wayfinder-client",
@@ -84,6 +89,11 @@ func init() {
 		// 		"path":                "resources/wayfinder/swift",
 		// 		"package_name":        "WayfinderClient",
 		// 		"swift_tools_version": "5.9",
+		// 	},
+		// 	"alamofire": map[string]any{
+		// 		"path":              "resources/wayfinder/alamofire",
+		// 		"package_name":      "WayfinderAlamofireClient",
+		// 		"alamofire_version": "5.10.0",
 		// 	},
 		// 	"java": map[string]any{
 		// 		"path":                "resources/wayfinder/java",

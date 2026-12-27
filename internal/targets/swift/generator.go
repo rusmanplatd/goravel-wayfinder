@@ -1,11 +1,13 @@
 package swift
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/swiftshared"
 )
 
 // Generator emits a standalone zero-dependency Swift Package Manager URLSession client.
@@ -26,7 +28,7 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		outputPath = g.DefaultPath()
 	}
 
-	pkgName := deriveSwiftPackageName(opts, outputPath, shared.ModulePrefix)
+	pkgName := swiftshared.DerivePackageName(opts, outputPath, shared.ModulePrefix)
 	sourcesRoot := filepath.Join(outputPath, "Sources", pkgName)
 
 	wayfinderDir := filepath.Join(sourcesRoot, "Wayfinder")
@@ -50,16 +52,14 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 
 	var generatedFiles []string
 
-	// 1. Write Package.swift.
 	packageSwiftPath := filepath.Join(outputPath, "Package.swift")
 	if err := target.WriteFileWithDirs(packageSwiftPath, renderPackageSwift(pkgName, opts)); err != nil {
 		return nil, err
 	}
 	generatedFiles = append(generatedFiles, packageSwiftPath)
 
-	// 2. Write Wayfinder.swift and WayfinderClient.swift runtimes.
 	runtimePath := filepath.Join(wayfinderDir, "Wayfinder.swift")
-	if err := target.WriteFileWithDirs(runtimePath, wayfinderRuntimeSwift); err != nil {
+	if err := target.WriteFileWithDirs(runtimePath, swiftshared.WayfinderRuntimeSwift); err != nil {
 		return nil, err
 	}
 	generatedFiles = append(generatedFiles, runtimePath)
@@ -70,12 +70,11 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 	}
 	generatedFiles = append(generatedFiles, clientPath)
 
-	syms := buildSwiftSymbolTable(shared.ScannedPkgs)
+	syms := swiftshared.BuildSymbolTable(shared.ScannedPkgs)
 
-	// 3. Generate Codable & Sendable models/enums under Sources/<PackageName>/Types/.
 	typesCount := 0
 	if !opts.SkipTypes && len(shared.ScannedPkgs) > 0 {
-		files, count, err := generateSwiftTypes(typesDir, shared.ScannedPkgs, shared.PkgsByImport, syms)
+		files, count, err := swiftshared.GenerateTypes(typesDir, shared.ScannedPkgs, shared.PkgsByImport, syms)
 		if err != nil {
 			return nil, err
 		}
@@ -83,10 +82,9 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		typesCount = count
 	}
 
-	// 4. Generate controller actions under Sources/<PackageName>/Actions/.
 	actionsCount := 0
 	if !opts.SkipActions {
-		files, count, err := generateSwiftActions(actionsDir, shared.Routes, syms)
+		files, count, err := swiftshared.GenerateActions(actionsDir, shared.Routes, syms)
 		if err != nil {
 			return nil, err
 		}
@@ -94,10 +92,9 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		actionsCount = count
 	}
 
-	// 5. Generate named routes under Sources/<PackageName>/Routes/.
 	routesCount := 0
 	if !opts.SkipRoutes {
-		files, count, err := generateSwiftNamedRoutes(routesDir, shared.Routes, syms)
+		files, count, err := swiftshared.GenerateNamedRoutes(routesDir, shared.Routes, syms)
 		if err != nil {
 			return nil, err
 		}
@@ -116,4 +113,34 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		SchemasCount:   0,
 		GeneratedFiles: generatedFiles,
 	}, nil
+}
+
+func renderPackageSwift(pkgName string, opts target.TargetOptions) string {
+	toolsVer := opts.OptionString("swift_tools_version", "5.9")
+	iosVer := opts.OptionString("ios_version", ".v15")
+	macosVer := opts.OptionString("macos_version", ".v12")
+
+	return fmt.Sprintf(`// swift-tools-version: %s
+import PackageDescription
+
+let package = Package(
+    name: %q,
+    platforms: [
+        .iOS(%s),
+        .macOS(%s),
+    ],
+    products: [
+        .library(
+            name: %q,
+            targets: [%q]
+        ),
+    ],
+    targets: [
+        .target(
+            name: %q,
+            path: "Sources/%s"
+        ),
+    ]
+)
+`, toolsVer, pkgName, iosVer, macosVer, pkgName, pkgName, pkgName, pkgName)
 }

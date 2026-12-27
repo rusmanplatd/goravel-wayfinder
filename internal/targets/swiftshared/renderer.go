@@ -1,4 +1,4 @@
-package swift
+package swiftshared
 
 import (
 	"fmt"
@@ -34,10 +34,10 @@ func appendUniqueSwiftEndpoint(list []swiftEndpointSpec, ep swiftEndpointSpec) [
 	}
 }
 
-func generateSwiftActions(
+func GenerateActions(
 	actionsDir string,
 	routes []*ir.Route,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) ([]string, int, error) {
 	type groupKey struct {
 		pkgPath    string
@@ -53,17 +53,17 @@ func generateSwiftActions(
 		}
 		ctrl := r.Handler.Controller
 		if ctrl == "" {
-			ctrl = toSwiftPascalCase(filepath.Base(r.Handler.PackagePath)) + "Actions"
+			ctrl = ToPascalCase(filepath.Base(r.Handler.PackagePath)) + "Actions"
 		} else {
-			ctrl = toSwiftPascalCase(ctrl)
+			ctrl = ToPascalCase(ctrl)
 		}
 		gk := groupKey{pkgPath: r.Handler.PackagePath, controller: ctrl}
 		if _, exists := groups[gk]; !exists {
 			keys = append(keys, gk)
 		}
 		ep := swiftEndpointSpec{
-			MemberName: toSwiftCamelCase(r.Handler.OriginalMethod),
-			TypeName:   toSwiftPascalCase(r.Handler.OriginalMethod) + "Endpoint",
+			MemberName: ToCamelCase(r.Handler.OriginalMethod),
+			TypeName:   ToPascalCase(r.Handler.OriginalMethod) + "Endpoint",
 			Route:      r,
 		}
 		groups[gk] = appendUniqueSwiftEndpoint(groups[gk], ep)
@@ -92,14 +92,14 @@ func generateSwiftActions(
 	for _, gk := range keys {
 		enumName := gk.controller
 		if ctrlCounts[enumName] > 1 {
-			enumName = swiftPrefixFromRelDir(gk.pkgPath) + enumName
+			enumName = PrefixFromRelDir(gk.pkgPath) + enumName
 		}
 		for i := 2; usedCtrlNames[enumName]; i++ {
 			enumName = fmt.Sprintf("%s%d", enumName, i)
 		}
 		usedCtrlNames[enumName] = true
 
-		subDir := swiftFolderForRelDir(gk.pkgPath)
+		subDir := FolderForRelDir(gk.pkgPath)
 		filePath := filepath.Join(actionsDir, subDir, enumName+".swift")
 		content := renderSwiftNamespaceFile(enumName, groups[gk], syms)
 		if err := target.WriteFileWithDirs(filePath, content); err != nil {
@@ -112,10 +112,10 @@ func generateSwiftActions(
 	return files, count, nil
 }
 
-func generateSwiftNamedRoutes(
+func GenerateNamedRoutes(
 	routesDir string,
 	routes []*ir.Route,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) ([]string, int, error) {
 	groups := make(map[string][]swiftEndpointSpec)
 	var groupKeys []string
@@ -145,8 +145,8 @@ func generateSwiftNamedRoutes(
 		}
 		leaf := clean[len(clean)-1]
 		ep := swiftEndpointSpec{
-			MemberName: toSwiftCamelCase(leaf),
-			TypeName:   toSwiftPascalCase(leaf) + "RouteEndpoint",
+			MemberName: ToCamelCase(leaf),
+			TypeName:   ToPascalCase(leaf) + "RouteEndpoint",
 			Route:      r,
 		}
 		groups[groupPath] = appendUniqueSwiftEndpoint(groups[groupPath], ep)
@@ -163,14 +163,14 @@ func generateSwiftNamedRoutes(
 	for _, gp := range groupKeys {
 		enumName := "RootRoutes"
 		if gp != "" {
-			enumName = swiftPrefixFromRelDir(gp) + "Routes"
+			enumName = PrefixFromRelDir(gp) + "Routes"
 		}
 		for i := 2; usedRouteEnums[enumName]; i++ {
 			enumName = fmt.Sprintf("%s%d", enumName, i)
 		}
 		usedRouteEnums[enumName] = true
 
-		subDir := swiftFolderForRelDir(gp)
+		subDir := FolderForRelDir(gp)
 		filePath := filepath.Join(routesDir, subDir, enumName+".swift")
 		content := renderSwiftNamespaceFile(enumName, groups[gp], syms)
 		if err := target.WriteFileWithDirs(filePath, content); err != nil {
@@ -186,10 +186,10 @@ func generateSwiftNamedRoutes(
 func renderSwiftNamespaceFile(
 	namespaceName string,
 	endpoints []swiftEndpointSpec,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) string {
 	var b strings.Builder
-	b.WriteString(generatedFileHeader)
+	b.WriteString(GeneratedFileHeader)
 	b.WriteString("import Foundation\n\n")
 	b.WriteString(fmt.Sprintf("public enum %s {\n", namespaceName))
 
@@ -205,7 +205,7 @@ func renderSwiftNamespaceFile(
 		var forwardArgs []string
 
 		for _, p := range r.Parameters {
-			pName := toSwiftCamelCase(p.Name)
+			pName := ToCamelCase(p.Name)
 			cleanPName := strings.Trim(pName, "`")
 			if p.Optional {
 				urlParams = append(urlParams, fmt.Sprintf("%s: (any CustomStringConvertible)? = nil", pName))
@@ -230,7 +230,7 @@ func renderSwiftNamespaceFile(
 		if hasBody {
 			bodyType := "AnyCodable"
 			if r.RequestTypeIR != nil {
-				bodyType = formatSwiftType(r.RequestTypeIR, syms)
+				bodyType = FormatSwiftType(r.RequestTypeIR, syms)
 			}
 			if strings.HasSuffix(bodyType, "?") {
 				reqParams = append(reqParams, fmt.Sprintf("body: %s = nil", bodyType))
@@ -244,7 +244,7 @@ func renderSwiftNamespaceFile(
 
 		respType := "AnyCodable"
 		if r.ResponseTypeIR != nil {
-			respType = formatSwiftType(r.ResponseTypeIR, syms)
+			respType = FormatSwiftType(r.ResponseTypeIR, syms)
 		}
 
 		b.WriteString(fmt.Sprintf("    public static let %s = %s()\n\n", ep.MemberName, ep.TypeName))

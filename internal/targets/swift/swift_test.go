@@ -12,13 +12,14 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/swiftshared"
 )
 
 func TestSwiftIdentifiersAndPackageManifest(t *testing.T) {
-	assert.Equal(t, "authorName", toSwiftCamelCase("author_name"))
-	assert.Equal(t, "`default`", toSwiftCamelCase("default"))
-	assert.Equal(t, "`class`", toSwiftCamelCase("class"))
-	assert.Equal(t, "AcmeClient", deriveSwiftPackageName(target.TargetOptions{PackageName: "acme_client"}, "", ""))
+	assert.Equal(t, "authorName", swiftshared.ToCamelCase("author_name"))
+	assert.Equal(t, "`default`", swiftshared.ToCamelCase("default"))
+	assert.Equal(t, "`class`", swiftshared.ToCamelCase("class"))
+	assert.Equal(t, "AcmeClient", swiftshared.DerivePackageName(target.TargetOptions{PackageName: "acme_client"}, "", ""))
 
 	manifest := renderPackageSwift("AcmeClient", target.TargetOptions{
 		Options: map[string]any{

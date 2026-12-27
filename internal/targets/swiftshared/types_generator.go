@@ -1,4 +1,4 @@
-package swift
+package swiftshared
 
 import (
 	"fmt"
@@ -13,18 +13,18 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
-// swiftSymbolTable maps "pkgImportPath#GoTypeName" -> disambiguated Swift type name
+// SymbolTable maps "pkgImportPath#GoTypeName" -> disambiguated Swift type name
 // so all files inside Sources/<PackageName>/ compile cleanly in a single Swift module.
-type swiftSymbolTable struct {
+type SymbolTable struct {
 	names map[string]string
 }
 
-func buildSwiftSymbolTable(pkgs []*ir.ScannedPackage) *swiftSymbolTable {
+func BuildSymbolTable(pkgs []*ir.ScannedPackage) *SymbolTable {
 	// Count how many packages define each PascalCase type name.
 	counts := make(map[string]int)
 	for _, pkg := range pkgs {
 		for _, typeName := range pkg.TypeOrder {
-			counts[toSwiftPascalCase(typeName)]++
+			counts[ToPascalCase(typeName)]++
 		}
 	}
 
@@ -32,9 +32,9 @@ func buildSwiftSymbolTable(pkgs []*ir.ScannedPackage) *swiftSymbolTable {
 	names := make(map[string]string)
 
 	for _, pkg := range pkgs {
-		pkgPrefix := swiftPrefixFromRelDir(pkg.RelDir)
+		pkgPrefix := PrefixFromRelDir(pkg.RelDir)
 		for _, typeName := range pkg.TypeOrder {
-			base := toSwiftPascalCase(typeName)
+			base := ToPascalCase(typeName)
 			candidate := base
 			if counts[base] > 1 {
 				candidate = pkgPrefix + base
@@ -46,10 +46,10 @@ func buildSwiftSymbolTable(pkgs []*ir.ScannedPackage) *swiftSymbolTable {
 			names[pkg.ImportPath+"#"+typeName] = candidate
 		}
 	}
-	return &swiftSymbolTable{names: names}
+	return &SymbolTable{names: names}
 }
 
-func swiftPrefixFromRelDir(relDir string) string {
+func PrefixFromRelDir(relDir string) string {
 	parts := strings.Split(filepath.ToSlash(relDir), "/")
 	var segs []string
 	for _, p := range parts {
@@ -57,7 +57,7 @@ func swiftPrefixFromRelDir(relDir string) string {
 		if p == "" || p == "." || p == "app" || p == "http" {
 			continue
 		}
-		segs = append(segs, toSwiftPascalCase(p))
+		segs = append(segs, ToPascalCase(p))
 	}
 	if len(segs) == 0 {
 		return "Pkg"
@@ -65,16 +65,16 @@ func swiftPrefixFromRelDir(relDir string) string {
 	return strings.Join(segs, "")
 }
 
-func (s *swiftSymbolTable) resolve(pkgImportPath, typeName string) string {
+func (s *SymbolTable) resolve(pkgImportPath, typeName string) string {
 	if s != nil {
 		if n, ok := s.names[pkgImportPath+"#"+typeName]; ok {
 			return n
 		}
 	}
-	return toSwiftPascalCase(typeName)
+	return ToPascalCase(typeName)
 }
 
-func formatSwiftType(te *ir.TypeExpr, syms *swiftSymbolTable) string {
+func FormatSwiftType(te *ir.TypeExpr, syms *SymbolTable) string {
 	if te == nil {
 		return "AnyCodable"
 	}
@@ -94,21 +94,21 @@ func formatSwiftType(te *ir.TypeExpr, syms *swiftSymbolTable) string {
 	case ir.TypeKindTypeParam:
 		return te.TypeName
 	case ir.TypeKindNullable:
-		inner := formatSwiftType(te.Elem, syms)
+		inner := FormatSwiftType(te.Elem, syms)
 		if strings.HasSuffix(inner, "?") {
 			return inner
 		}
 		return inner + "?"
 	case ir.TypeKindList:
-		return "[" + formatSwiftType(te.Elem, syms) + "]"
+		return "[" + FormatSwiftType(te.Elem, syms) + "]"
 	case ir.TypeKindMap:
-		return fmt.Sprintf("[%s: %s]", formatSwiftType(te.Key, syms), formatSwiftType(te.Value, syms))
+		return fmt.Sprintf("[%s: %s]", FormatSwiftType(te.Key, syms), FormatSwiftType(te.Value, syms))
 	case ir.TypeKindNamed:
 		name := syms.resolve(te.PkgImportPath, te.TypeName)
 		if len(te.TypeArgs) > 0 {
 			args := make([]string, len(te.TypeArgs))
 			for i, a := range te.TypeArgs {
-				args[i] = formatSwiftType(a, syms)
+				args[i] = FormatSwiftType(a, syms)
 			}
 			return fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
 		}
@@ -118,11 +118,11 @@ func formatSwiftType(te *ir.TypeExpr, syms *swiftSymbolTable) string {
 	}
 }
 
-func generateSwiftTypes(
+func GenerateTypes(
 	typesDir string,
 	pkgs []*ir.ScannedPackage,
 	pkgsByImport map[string]*ir.ScannedPackage,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) ([]string, int, error) {
 	var generatedFiles []string
 	totalTypes := 0
@@ -132,8 +132,8 @@ func generateSwiftTypes(
 		if count == 0 || content == "" {
 			continue
 		}
-		subDir := swiftFolderForRelDir(pkg.RelDir)
-		fileName := toSwiftPascalCase(filepath.Base(pkg.RelDir)) + "Types.swift"
+		subDir := FolderForRelDir(pkg.RelDir)
+		fileName := ToPascalCase(filepath.Base(pkg.RelDir)) + "Types.swift"
 		filePath := filepath.Join(typesDir, subDir, fileName)
 		if err := target.WriteFileWithDirs(filePath, content); err != nil {
 			return nil, 0, err
@@ -149,7 +149,7 @@ func generateSwiftTypes(
 func renderSwiftScannedPackage(
 	pkg *ir.ScannedPackage,
 	pkgsByImport map[string]*ir.ScannedPackage,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) (string, int) {
 	var blocks []string
 	count := 0
@@ -180,7 +180,7 @@ func renderSwiftScannedPackage(
 		}
 
 		te := ir.ResolveGoTypeExpr(st.Spec.Type, st.Imports, pkgsByImport, pkg, st.TypeParams)
-		blocks = append(blocks, fmt.Sprintf("public typealias %s = %s\n", swiftName, formatSwiftType(te, syms)))
+		blocks = append(blocks, fmt.Sprintf("public typealias %s = %s\n", swiftName, FormatSwiftType(te, syms)))
 		count++
 	}
 
@@ -189,7 +189,7 @@ func renderSwiftScannedPackage(
 	}
 
 	var b strings.Builder
-	b.WriteString(generatedFileHeader)
+	b.WriteString(GeneratedFileHeader)
 	b.WriteString("import Foundation\n\n")
 	b.WriteString(strings.Join(blocks, "\n"))
 	return b.String(), count
@@ -201,7 +201,7 @@ func renderSwiftStruct(
 	structExpr *ast.StructType,
 	swiftName string,
 	pkgsByImport map[string]*ir.ScannedPackage,
-	syms *swiftSymbolTable,
+	syms *SymbolTable,
 ) string {
 	tpNames := ir.ExtractTypeParamNames(st.Spec.TypeParams)
 	tpDecl := ""
@@ -232,9 +232,9 @@ func renderSwiftStruct(
 	needCodingKeys := false
 
 	for _, f := range fields {
-		propName := toSwiftCamelCase(f.JSONName)
+		propName := ToCamelCase(f.JSONName)
 		cleanName := strings.Trim(propName, "`")
-		swiftType := formatSwiftType(f.Type, syms)
+		swiftType := FormatSwiftType(f.Type, syms)
 		isOpt := strings.HasSuffix(swiftType, "?")
 		if cleanName != f.JSONName {
 			needCodingKeys = true
@@ -315,9 +315,9 @@ func renderSwiftEnum(pkg *ir.ScannedPackage, goTypeName, swiftName string) strin
 		if shortName == "" {
 			shortName = constName
 		}
-		cName := toSwiftCamelCase(shortName)
+		cName := ToCamelCase(shortName)
 		if used[cName] {
-			cName = toSwiftCamelCase(constName)
+			cName = ToCamelCase(constName)
 		}
 		used[cName] = true
 		cases = append(cases, enumCase{caseName: cName, rawLit: rawLit})

@@ -1,4 +1,4 @@
-package kotlin
+package kotlinshared
 
 import (
 	"fmt"
@@ -13,48 +13,40 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
 
-// kotlinTypePkgMap maps Go package import path -> Kotlin package name (e.g. com.acme.types.app.models).
-type kotlinTypePkgMap map[string]string
+// TypePkgMap maps Go package import path -> Kotlin package name (e.g. com.acme.types.app.models).
+type TypePkgMap map[string]string
 
-func kotlinSubPackageForRelDir(basePkg, section, relDir string) string {
-	parts := []string{basePkg, section}
-	for _, seg := range strings.Split(filepath.ToSlash(relDir), "/") {
-		seg = strings.TrimSpace(seg)
-		if seg == "" || seg == "." {
-			continue
-		}
-		parts = append(parts, sanitizeKotlinPackageSegment(seg))
-	}
-	return strings.Join(parts, ".")
-}
-
-func buildKotlinTypePkgMap(basePkg string, pkgs []*ir.ScannedPackage) kotlinTypePkgMap {
-	m := make(kotlinTypePkgMap, len(pkgs))
+// BuildTypePkgMap maps each scanned Go package import path to its Kotlin types subpackage.
+func BuildTypePkgMap(basePkg string, pkgs []*ir.ScannedPackage) TypePkgMap {
+	m := make(TypePkgMap, len(pkgs))
 	for _, pkg := range pkgs {
 		if pkg.ImportPath != "" {
-			m[pkg.ImportPath] = kotlinSubPackageForRelDir(basePkg, "types", pkg.RelDir)
+			m[pkg.ImportPath] = SubPackageForRelDir(basePkg, "types", pkg.RelDir)
 		}
 	}
 	return m
 }
 
-type kotlinImportRegistry struct {
+// ImportRegistry manages imports for a single Kotlin file.
+type ImportRegistry struct {
 	currentPkg   string
-	typePkgByImp kotlinTypePkgMap
+	typePkgByImp TypePkgMap
 	imports      map[string]bool
-	needJsonElem bool
+	NeedJsonElem bool
 }
 
-func newKotlinImportRegistry(currentPkg string, typePkgByImp kotlinTypePkgMap) *kotlinImportRegistry {
-	return &kotlinImportRegistry{
+// NewImportRegistry creates an ImportRegistry for a Kotlin file in currentPkg.
+func NewImportRegistry(currentPkg string, typePkgByImp TypePkgMap) *ImportRegistry {
+	return &ImportRegistry{
 		currentPkg:   currentPkg,
 		typePkgByImp: typePkgByImp,
 		imports:      make(map[string]bool),
 	}
 }
 
-func (r *kotlinImportRegistry) resolveNamedRef(pkgImportPath, typeName string) string {
-	kotlinType := toKotlinPascalCase(typeName)
+// ResolveNamedRef resolves a Go package/type reference into a Kotlin type name.
+func (r *ImportRegistry) ResolveNamedRef(pkgImportPath, typeName string) string {
+	kotlinType := ToPascalCase(typeName)
 	targetPkg, ok := r.typePkgByImp[pkgImportPath]
 	if !ok || targetPkg == "" || targetPkg == r.currentPkg {
 		return kotlinType
@@ -63,7 +55,8 @@ func (r *kotlinImportRegistry) resolveNamedRef(pkgImportPath, typeName string) s
 	return kotlinType
 }
 
-func (r *kotlinImportRegistry) renderImports(extra ...string) string {
+// RenderImports renders sorted Kotlin import lines.
+func (r *ImportRegistry) RenderImports(extra ...string) string {
 	set := make(map[string]bool, len(r.imports)+len(extra)+1)
 	for imp := range r.imports {
 		set[imp] = true
@@ -73,7 +66,7 @@ func (r *kotlinImportRegistry) renderImports(extra ...string) string {
 			set[imp] = true
 		}
 	}
-	if r.needJsonElem {
+	if r.NeedJsonElem {
 		set["kotlinx.serialization.json.JsonElement"] = true
 	}
 	if len(set) == 0 {
@@ -93,9 +86,10 @@ func (r *kotlinImportRegistry) renderImports(extra ...string) string {
 	return b.String()
 }
 
-func formatKotlinType(te *ir.TypeExpr, reg *kotlinImportRegistry) string {
+// FormatKotlinType renders an ir.TypeExpr into a Kotlin type expression.
+func FormatKotlinType(te *ir.TypeExpr, reg *ImportRegistry) string {
 	if te == nil {
-		reg.needJsonElem = true
+		reg.NeedJsonElem = true
 		return "JsonElement"
 	}
 	switch te.Kind {
@@ -108,56 +102,55 @@ func formatKotlinType(te *ir.TypeExpr, reg *kotlinImportRegistry) string {
 	case ir.TypeKindBool:
 		return "Boolean"
 	case ir.TypeKindAny:
-		reg.needJsonElem = true
+		reg.NeedJsonElem = true
 		return "JsonElement"
 	case ir.TypeKindTypeParam:
 		return te.TypeName
 	case ir.TypeKindNullable:
-		inner := formatKotlinType(te.Elem, reg)
+		inner := FormatKotlinType(te.Elem, reg)
 		if strings.HasSuffix(inner, "?") {
 			return inner
 		}
 		return inner + "?"
 	case ir.TypeKindList:
-		return fmt.Sprintf("List<%s>", formatKotlinType(te.Elem, reg))
+		return fmt.Sprintf("List<%s>", FormatKotlinType(te.Elem, reg))
 	case ir.TypeKindMap:
-		k := formatKotlinType(te.Key, reg)
-		v := formatKotlinType(te.Value, reg)
-		return fmt.Sprintf("Map<%s, %s>", k, v)
+		return fmt.Sprintf("Map<%s, %s>", FormatKotlinType(te.Key, reg), FormatKotlinType(te.Value, reg))
 	case ir.TypeKindNamed:
-		name := reg.resolveNamedRef(te.PkgImportPath, te.TypeName)
+		name := reg.ResolveNamedRef(te.PkgImportPath, te.TypeName)
 		if len(te.TypeArgs) > 0 {
 			args := make([]string, len(te.TypeArgs))
 			for i, arg := range te.TypeArgs {
-				args[i] = formatKotlinType(arg, reg)
+				args[i] = FormatKotlinType(arg, reg)
 			}
 			return fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
 		}
 		return name
 	default:
-		reg.needJsonElem = true
+		reg.NeedJsonElem = true
 		return "JsonElement"
 	}
 }
 
-func generateKotlinTypes(
+// GenerateTypes writes Kotlin @Serializable models & enums under kotlinSrcRoot/<basePkg>/types/.
+func GenerateTypes(
 	kotlinSrcRoot string,
 	basePkg string,
 	pkgs []*ir.ScannedPackage,
 	pkgsByImport map[string]*ir.ScannedPackage,
-) ([]string, int, kotlinTypePkgMap, error) {
-	typePkgMap := buildKotlinTypePkgMap(basePkg, pkgs)
+) ([]string, int, TypePkgMap, error) {
+	typePkgMap := BuildTypePkgMap(basePkg, pkgs)
 	var generatedFiles []string
 	totalTypes := 0
 
 	for _, pkg := range pkgs {
-		ktPkg := kotlinSubPackageForRelDir(basePkg, "types", pkg.RelDir)
+		ktPkg := SubPackageForRelDir(basePkg, "types", pkg.RelDir)
 		content, count := renderKotlinScannedPackage(ktPkg, pkg, pkgsByImport, typePkgMap)
 		if count == 0 || content == "" {
 			continue
 		}
-		fileName := toKotlinPascalCase(filepath.Base(pkg.RelDir)) + "Types.kt"
-		filePath := filepath.Join(kotlinSrcRoot, kotlinPackageToDir(ktPkg), fileName)
+		fileName := ToPascalCase(filepath.Base(pkg.RelDir)) + "Types.kt"
+		filePath := filepath.Join(kotlinSrcRoot, PackageToDir(ktPkg), fileName)
 		if err := target.WriteFileWithDirs(filePath, content); err != nil {
 			return nil, 0, nil, err
 		}
@@ -173,9 +166,9 @@ func renderKotlinScannedPackage(
 	ktPkg string,
 	pkg *ir.ScannedPackage,
 	pkgsByImport map[string]*ir.ScannedPackage,
-	typePkgMap kotlinTypePkgMap,
+	typePkgMap TypePkgMap,
 ) (string, int) {
-	reg := newKotlinImportRegistry(ktPkg, typePkgMap)
+	reg := NewImportRegistry(ktPkg, typePkgMap)
 	var blocks []string
 	needSerialName := false
 	needSerializable := false
@@ -215,10 +208,8 @@ func renderKotlinScannedPackage(
 			continue
 		}
 
-		// Type alias for non-struct, non-enum types.
 		te := ir.ResolveGoTypeExpr(st.Spec.Type, st.Imports, pkgsByImport, pkg, st.TypeParams)
-		aliasTarget := formatKotlinType(te, reg)
-		blocks = append(blocks, fmt.Sprintf("typealias %s = %s\n", toKotlinPascalCase(typeName), aliasTarget))
+		blocks = append(blocks, fmt.Sprintf("typealias %s = %s\n", ToPascalCase(typeName), FormatKotlinType(te, reg)))
 		count++
 	}
 
@@ -235,9 +226,9 @@ func renderKotlinScannedPackage(
 	}
 
 	var b strings.Builder
-	b.WriteString(generatedFileHeader)
+	b.WriteString(GeneratedFileHeader)
 	b.WriteString(fmt.Sprintf("package %s\n\n", ktPkg))
-	if imps := reg.renderImports(extraImports...); imps != "" {
+	if imps := reg.RenderImports(extraImports...); imps != "" {
 		b.WriteString(imps)
 		b.WriteString("\n")
 	}
@@ -250,9 +241,9 @@ func renderKotlinStruct(
 	st *ir.ScannedType,
 	structExpr *ast.StructType,
 	pkgsByImport map[string]*ir.ScannedPackage,
-	reg *kotlinImportRegistry,
+	reg *ImportRegistry,
 ) (string, bool) {
-	className := toKotlinPascalCase(st.Name)
+	className := ToPascalCase(st.Name)
 	typeParamNames := ir.ExtractTypeParamNames(st.Spec.TypeParams)
 	typeParamDecl := ""
 	if len(typeParamNames) > 0 {
@@ -270,8 +261,8 @@ func renderKotlinStruct(
 
 	usedSerialName := false
 	for _, f := range fields {
-		propName := toKotlinCamelCase(f.JSONName)
-		ktType := formatKotlinType(f.Type, reg)
+		propName := ToCamelCase(f.JSONName)
+		ktType := FormatKotlinType(f.Type, reg)
 		isNullable := strings.HasSuffix(ktType, "?")
 
 		cleanProp := strings.Trim(propName, "`")
@@ -290,7 +281,7 @@ func renderKotlinStruct(
 }
 
 func renderKotlinEnum(pkg *ir.ScannedPackage, goTypeName string) (string, bool) {
-	enumName := toKotlinPascalCase(goTypeName)
+	enumName := ToPascalCase(goTypeName)
 
 	type enumEntry struct {
 		entryName string
@@ -323,9 +314,9 @@ func renderKotlinEnum(pkg *ir.ScannedPackage, goTypeName string) (string, bool) 
 		if shortName == "" {
 			shortName = constName
 		}
-		entry := toKotlinEnumEntry(shortName)
+		entry := ToEnumEntry(shortName)
 		if usedNames[entry] {
-			entry = toKotlinEnumEntry(constName)
+			entry = ToEnumEntry(constName)
 		}
 		usedNames[entry] = true
 		entries = append(entries, enumEntry{entryName: entry, rawLit: rawLit})

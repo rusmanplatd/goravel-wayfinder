@@ -26,7 +26,7 @@ func (g *Generate) Signature() string {
 
 // Description returns the console command description.
 func (g *Generate) Description() string {
-	return "Generate type-safe client definitions (TypeScript, Dart/Dio, Kotlin/Retrofit, Go/net/http, Swift/URLSession, Java/Apache HttpClient, Spring/RestClient) for Goravel routes and controller actions"
+	return "Generate type-safe client definitions (TypeScript, Dart/Dio, Kotlin/Retrofit, Kotlin/Ktor, Go/net/http, Swift/URLSession, Swift/Alamofire, Java/Apache HttpClient, Spring/RestClient) for Goravel routes and controller actions"
 }
 
 // Extend defines command category and flags.
@@ -40,7 +40,7 @@ func (g *Generate) Extend() command.Extend {
 			},
 			&command.StringFlag{
 				Name:  "target",
-				Usage: "Comma-separated generation targets to run (e.g. ts, dart, kotlin, go, swift, java, spring)",
+				Usage: "Comma-separated generation targets to run (e.g. ts, dart, kotlin, ktor, go, swift, alamofire, java, spring)",
 			},
 			&command.BoolFlag{
 				Name:  "skip-actions",

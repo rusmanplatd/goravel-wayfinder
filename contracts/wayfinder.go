@@ -4,8 +4,10 @@ const (
 	TargetTypeScript = "ts"
 	TargetDart       = "dart"
 	TargetKotlin     = "kotlin"
+	TargetKtor       = "ktor"
 	TargetGo         = "go"
 	TargetSwift      = "swift"
+	TargetAlamofire  = "alamofire"
 	TargetJava       = "java"
 	TargetSpring     = "spring"
 )

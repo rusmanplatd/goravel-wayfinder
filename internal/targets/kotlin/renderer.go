@@ -8,6 +8,7 @@ import (
 
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/kotlinshared"
 )
 
 type kotlinEndpointSpec struct {
@@ -62,7 +63,7 @@ func generateKotlinActions(
 	kotlinSrcRoot string,
 	basePkg string,
 	routes []*ir.Route,
-	typePkgMap kotlinTypePkgMap,
+	typePkgMap kotlinshared.TypePkgMap,
 ) ([]string, int, error) {
 	type groupKey struct {
 		pkgPath    string
@@ -78,16 +79,16 @@ func generateKotlinActions(
 		}
 		ctrl := r.Handler.Controller
 		if ctrl == "" {
-			ctrl = toKotlinPascalCase(filepath.Base(r.Handler.PackagePath)) + "Actions"
+			ctrl = kotlinshared.ToPascalCase(filepath.Base(r.Handler.PackagePath)) + "Actions"
 		} else {
-			ctrl = toKotlinPascalCase(ctrl)
+			ctrl = kotlinshared.ToPascalCase(ctrl)
 		}
 		gk := groupKey{pkgPath: r.Handler.PackagePath, controller: ctrl}
 		if _, exists := groups[gk]; !exists {
 			keys = append(keys, gk)
 		}
 		ep := kotlinEndpointSpec{
-			MethodName: toKotlinCamelCase(r.Handler.OriginalMethod),
+			MethodName: kotlinshared.ToCamelCase(r.Handler.OriginalMethod),
 			Route:      r,
 		}
 		groups[gk] = appendUniqueKotlinEndpoint(groups[gk], ep)
@@ -107,8 +108,8 @@ func generateKotlinActions(
 
 	var files []string
 	for _, gk := range keys {
-		ktPkg := kotlinSubPackageForRelDir(basePkg, "actions", gk.pkgPath)
-		dir := filepath.Join(kotlinSrcRoot, kotlinPackageToDir(ktPkg))
+		ktPkg := kotlinshared.SubPackageForRelDir(basePkg, "actions", gk.pkgPath)
+		dir := filepath.Join(kotlinSrcRoot, kotlinshared.PackageToDir(ktPkg))
 
 		apiFile := filepath.Join(dir, gk.controller+"Api.kt")
 		apiContent := renderKotlinRetrofitInterface(ktPkg, basePkg, gk.controller, groups[gk], typePkgMap)
@@ -133,7 +134,7 @@ func generateKotlinNamedRoutes(
 	kotlinSrcRoot string,
 	basePkg string,
 	routes []*ir.Route,
-	typePkgMap kotlinTypePkgMap,
+	typePkgMap kotlinshared.TypePkgMap,
 ) ([]string, int, error) {
 	groups := make(map[string][]kotlinEndpointSpec)
 	var groupKeys []string
@@ -162,7 +163,7 @@ func generateKotlinNamedRoutes(
 			groupKeys = append(groupKeys, groupPath)
 		}
 		ep := kotlinEndpointSpec{
-			MethodName: toKotlinCamelCase(clean[len(clean)-1]),
+			MethodName: kotlinshared.ToCamelCase(clean[len(clean)-1]),
 			Route:      r,
 		}
 		groups[groupPath] = appendUniqueKotlinEndpoint(groups[groupPath], ep)
@@ -176,12 +177,12 @@ func generateKotlinNamedRoutes(
 	sort.Strings(groupKeys)
 	var files []string
 	for _, gp := range groupKeys {
-		ktPkg := kotlinSubPackageForRelDir(basePkg, "routes", gp)
+		ktPkg := kotlinshared.SubPackageForRelDir(basePkg, "routes", gp)
 		className := "Routes"
 		if gp != "" {
-			className = toKotlinPascalCase(filepath.Base(gp)) + "Routes"
+			className = kotlinshared.ToPascalCase(filepath.Base(gp)) + "Routes"
 		}
-		dir := filepath.Join(kotlinSrcRoot, kotlinPackageToDir(ktPkg))
+		dir := filepath.Join(kotlinSrcRoot, kotlinshared.PackageToDir(ktPkg))
 
 		apiFile := filepath.Join(dir, className+"Api.kt")
 		apiContent := renderKotlinRetrofitInterface(ktPkg, basePkg, className, groups[gp], typePkgMap)
@@ -207,9 +208,9 @@ func renderKotlinRetrofitInterface(
 	basePkg string,
 	className string,
 	endpoints []kotlinEndpointSpec,
-	typePkgMap kotlinTypePkgMap,
+	typePkgMap kotlinshared.TypePkgMap,
 ) string {
-	reg := newKotlinImportRegistry(ktPkg, typePkgMap)
+	reg := kotlinshared.NewImportRegistry(ktPkg, typePkgMap)
 	retrofitImports := make(map[string]bool)
 	var methods []string
 
@@ -223,16 +224,16 @@ func renderKotlinRetrofitInterface(
 		var params []string
 		for _, p := range r.Parameters {
 			retrofitImports["retrofit2.http.Path"] = true
-			pName := toKotlinCamelCase(p.Name)
+			pName := kotlinshared.ToCamelCase(p.Name)
 			params = append(params, fmt.Sprintf("@Path(%q) %s: String", p.OriginalName, pName))
 		}
 		if r.HasMutatingMethod() {
 			retrofitImports["retrofit2.http.Body"] = true
 			bodyType := "JsonElement?"
 			if r.RequestTypeIR != nil {
-				bodyType = formatKotlinType(r.RequestTypeIR, reg)
+				bodyType = kotlinshared.FormatKotlinType(r.RequestTypeIR, reg)
 			} else {
-				reg.needJsonElem = true
+				reg.NeedJsonElem = true
 			}
 			params = append(params, fmt.Sprintf("@Body body: %s = null", bodyType))
 		}
@@ -240,13 +241,13 @@ func renderKotlinRetrofitInterface(
 
 		retType := "JsonElement"
 		if r.ResponseTypeIR != nil {
-			retType = formatKotlinType(r.ResponseTypeIR, reg)
+			retType = kotlinshared.FormatKotlinType(r.ResponseTypeIR, reg)
 		} else {
-			reg.needJsonElem = true
+			reg.NeedJsonElem = true
 		}
 
 		// Strip default value on @Body if it's non-nullable
-		if r.HasMutatingMethod() && r.RequestTypeIR != nil && !strings.HasSuffix(formatKotlinType(r.RequestTypeIR, reg), "?") {
+		if r.HasMutatingMethod() && r.RequestTypeIR != nil && !strings.HasSuffix(kotlinshared.FormatKotlinType(r.RequestTypeIR, reg), "?") {
 			for i, pm := range params {
 				if strings.HasPrefix(pm, "@Body ") {
 					params[i] = strings.TrimSuffix(pm, " = null")
@@ -270,9 +271,9 @@ func renderKotlinRetrofitInterface(
 	}
 
 	var b strings.Builder
-	b.WriteString(generatedFileHeader)
+	b.WriteString(kotlinshared.GeneratedFileHeader)
 	b.WriteString(fmt.Sprintf("package %s\n\n", ktPkg))
-	if imps := reg.renderImports(extra...); imps != "" {
+	if imps := reg.RenderImports(extra...); imps != "" {
 		b.WriteString(imps)
 		b.WriteString("\n")
 	}
@@ -287,9 +288,9 @@ func renderKotlinControllerWrapper(
 	basePkg string,
 	className string,
 	endpoints []kotlinEndpointSpec,
-	typePkgMap kotlinTypePkgMap,
+	typePkgMap kotlinshared.TypePkgMap,
 ) string {
-	reg := newKotlinImportRegistry(ktPkg, typePkgMap)
+	reg := kotlinshared.NewImportRegistry(ktPkg, typePkgMap)
 	wfImports := []string{
 		basePkg + ".wayfinder.HttpMethod",
 		basePkg + ".wayfinder.RouteDefinition",
@@ -313,7 +314,7 @@ func renderKotlinControllerWrapper(
 		var paramMapEntries []string
 		var apiCallArgs []string
 		for _, p := range r.Parameters {
-			pName := toKotlinCamelCase(p.Name)
+			pName := kotlinshared.ToCamelCase(p.Name)
 			if p.Optional {
 				urlParams = append(urlParams, fmt.Sprintf("%s: Any? = null", pName))
 				apiCallArgs = append(apiCallArgs, fmt.Sprintf("%s?.toString() ?: \"\"", pName))
@@ -335,14 +336,14 @@ func renderKotlinControllerWrapper(
 		reqParams = append(reqParams, urlParams...)
 		if r.HasMutatingMethod() {
 			if r.RequestTypeIR != nil {
-				reqType := formatKotlinType(r.RequestTypeIR, reg)
+				reqType := kotlinshared.FormatKotlinType(r.RequestTypeIR, reg)
 				if strings.HasSuffix(reqType, "?") {
 					reqParams = append(reqParams, fmt.Sprintf("body: %s = null", reqType))
 				} else {
 					reqParams = append(reqParams, fmt.Sprintf("body: %s", reqType))
 				}
 			} else {
-				reg.needJsonElem = true
+				reg.NeedJsonElem = true
 				reqParams = append(reqParams, "body: JsonElement? = null")
 			}
 			apiCallArgs = append(apiCallArgs, "body")
@@ -353,9 +354,9 @@ func renderKotlinControllerWrapper(
 
 		retType := "JsonElement"
 		if r.ResponseTypeIR != nil {
-			retType = formatKotlinType(r.ResponseTypeIR, reg)
+			retType = kotlinshared.FormatKotlinType(r.ResponseTypeIR, reg)
 		} else {
-			reg.needJsonElem = true
+			reg.NeedJsonElem = true
 		}
 
 		var mb strings.Builder
@@ -364,7 +365,7 @@ func renderKotlinControllerWrapper(
 
 		var forwardURLArgs []string
 		for _, p := range r.Parameters {
-			forwardURLArgs = append(forwardURLArgs, toKotlinCamelCase(p.Name))
+			forwardURLArgs = append(forwardURLArgs, kotlinshared.ToCamelCase(p.Name))
 		}
 		forwardURLArgs = append(forwardURLArgs, "options")
 		mb.WriteString(fmt.Sprintf("    fun %s(%s): RouteDefinition =\n", routeMethod, strings.Join(urlParamsWithOpts, ", ")))
@@ -382,9 +383,9 @@ func renderKotlinControllerWrapper(
 	}
 
 	var b strings.Builder
-	b.WriteString(generatedFileHeader)
+	b.WriteString(kotlinshared.GeneratedFileHeader)
 	b.WriteString(fmt.Sprintf("package %s\n\n", ktPkg))
-	if imps := reg.renderImports(wfImports...); imps != "" {
+	if imps := reg.RenderImports(wfImports...); imps != "" {
 		b.WriteString(imps)
 		b.WriteString("\n")
 	}

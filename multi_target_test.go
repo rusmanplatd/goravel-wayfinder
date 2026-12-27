@@ -131,23 +131,25 @@ func TestResolveOptionsRejectsUnsupportedTarget(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `unsupported target "python"`)
-	assert.Contains(t, err.Error(), "ts, dart, kotlin, go, swift, java, spring")
+	assert.Contains(t, err.Error(), "ts, dart, kotlin, ktor, go, swift, alamofire, java, spring")
 }
 
 func TestResolveOptionsUniformDefaultsAndGolangAlias(t *testing.T) {
 	wf := NewWayfinder(nil, &stubRouter{})
 	resolved, err := wf.resolveOptions(contracts.GenerateOptions{
-		Targets: []string{"ts", "dart", "kotlin", "golang", "go", "swift", "apache-httpclient", "java", "spring-restclient", "spring"},
+		Targets: []string{"ts", "dart", "kotlin", "kotlin-ktor", "ktor", "golang", "go", "swift", "swift-alamofire", "alamofire", "apache-httpclient", "java", "spring-restclient", "spring"},
 	})
 	require.NoError(t, err)
-	require.Len(t, resolved.Targets, 7)
+	require.Len(t, resolved.Targets, 9)
 
 	expected := map[string]string{
 		contracts.TargetTypeScript: "resources/wayfinder/ts",
 		contracts.TargetDart:       "resources/wayfinder/dart",
 		contracts.TargetKotlin:     "resources/wayfinder/kotlin",
+		contracts.TargetKtor:       "resources/wayfinder/ktor",
 		contracts.TargetGo:         "resources/wayfinder/go",
 		contracts.TargetSwift:      "resources/wayfinder/swift",
+		contracts.TargetAlamofire:  "resources/wayfinder/alamofire",
 		contracts.TargetJava:       "resources/wayfinder/java",
 		contracts.TargetSpring:     "resources/wayfinder/spring",
 	}
@@ -208,17 +210,23 @@ func (c *PostController) Store(ctx any) any {
 
 	wf := NewWayfinder(nil, &stubRouter{infos: infos})
 	res, err := wf.Generate(contracts.GenerateOptions{
-		Targets:      []string{"ts", "dart", "kotlin", "golang", "swift", "apache-httpclient", "spring-restclient"},
+		Targets:      []string{"ts", "dart", "kotlin", "kotlin-ktor", "golang", "swift", "swift-alamofire", "apache-httpclient", "spring-restclient"},
 		ModulePrefix: "github.com/acme/app",
 		TargetOptions: map[string]contracts.TargetGenerateOptions{
 			contracts.TargetKotlin: {
 				Options: map[string]any{"kotlin_package": "com.acme.api"},
+			},
+			contracts.TargetKtor: {
+				Options: map[string]any{"kotlin_package": "com.acme.ktor"},
 			},
 			contracts.TargetGo: {
 				Options: map[string]any{"module_path": "github.com/acme/wayfinder-go-client"},
 			},
 			contracts.TargetSwift: {
 				PackageName: "AcmeSwiftClient",
+			},
+			contracts.TargetAlamofire: {
+				PackageName: "AcmeAlamofireClient",
 			},
 			contracts.TargetJava: {
 				Options: map[string]any{"java_package": "com.acme.java"},
@@ -229,13 +237,15 @@ func (c *PostController) Store(ctx any) any {
 		},
 	})
 	require.NoError(t, err)
-	require.Len(t, res.Targets, 7)
+	require.Len(t, res.Targets, 9)
 
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "ts", "wayfinder", "index.ts"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "dart", "pubspec.yaml"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "kotlin", "build.gradle.kts"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "ktor", "build.gradle.kts"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "go", "go.mod"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "swift", "Package.swift"))
+	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "alamofire", "Package.swift"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "java", "build.gradle.kts"))
 	assert.FileExists(t, filepath.Join(projectRoot, "resources", "wayfinder", "spring", "build.gradle.kts"))
 

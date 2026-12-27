@@ -12,14 +12,15 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/kotlinshared"
 )
 
 func TestKotlinIdentifiersAndGradleManifests(t *testing.T) {
-	assert.Equal(t, "displayName", toKotlinCamelCase("display_name"))
-	assert.Equal(t, "`object`", toKotlinCamelCase("object"))
-	assert.Equal(t, "`class`", toKotlinCamelCase("class"))
-	assert.Equal(t, "PostController", toKotlinPascalCase("post_controller"))
-	assert.Equal(t, "ACTIVE", toKotlinEnumEntry("Active"))
+	assert.Equal(t, "displayName", kotlinshared.ToCamelCase("display_name"))
+	assert.Equal(t, "`object`", kotlinshared.ToCamelCase("object"))
+	assert.Equal(t, "`class`", kotlinshared.ToCamelCase("class"))
+	assert.Equal(t, "PostController", kotlinshared.ToPascalCase("post_controller"))
+	assert.Equal(t, "ACTIVE", kotlinshared.ToEnumEntry("Active"))
 
 	opts := target.TargetOptions{
 		PackageName:    "acme-api",
@@ -30,8 +31,8 @@ func TestKotlinIdentifiersAndGradleManifests(t *testing.T) {
 			"kotlin_version":   "2.1.0",
 		},
 	}
-	assert.Equal(t, "com.acme.client", deriveKotlinPackage(opts, "github.com/acme/app"))
-	assert.Equal(t, "com.acme.app.wayfinder", deriveKotlinPackage(target.TargetOptions{}, "acme.com/app"))
+	assert.Equal(t, "com.acme.client", kotlinshared.DeriveKotlinPackage(opts, "github.com/acme/app"))
+	assert.Equal(t, "com.acme.app.wayfinder", kotlinshared.DeriveKotlinPackage(target.TargetOptions{}, "acme.com/app"))
 
 	gradle := renderBuildGradle(opts, "com.acme.client")
 	assert.Contains(t, gradle, `kotlin("jvm") version "2.1.0"`)
