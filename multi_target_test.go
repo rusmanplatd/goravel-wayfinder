@@ -256,3 +256,76 @@ func (c *PostController) Store(ctx any) any {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "generated Go module failed go build: %s", string(out))
 }
+
+func TestMultiTargetExplorerRootIndexHTML(t *testing.T) {
+	projectRoot := t.TempDir()
+	origWD, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(projectRoot))
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	infos := []contractshttp.Info{
+		{Method: "GET|HEAD", Path: "/posts/{id}", Name: "posts.show", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Show-fm"},
+	}
+
+	wf := NewWayfinder(nil, &stubRouter{infos: infos})
+	withDocsTrue := true
+	withDocsFalse := false
+	allTargets := []string{
+		contracts.TargetTypeScript,
+		contracts.TargetDart,
+		contracts.TargetKotlin,
+		contracts.TargetKtor,
+		contracts.TargetGo,
+		contracts.TargetSwift,
+		contracts.TargetAlamofire,
+		contracts.TargetJava,
+		contracts.TargetSpring,
+	}
+
+	// 1. All 9 targets emit <targetOutputPath>/index.html when with_docs is enabled;
+	//    except dart which overrides with_docs to false.
+	res, err := wf.Generate(contracts.GenerateOptions{
+		Targets:      allTargets,
+		ModulePrefix: "github.com/acme/app",
+		WithDocs:     &withDocsTrue,
+		TargetOptions: map[string]contracts.TargetGenerateOptions{
+			contracts.TargetDart: {
+				WithDocs: &withDocsFalse,
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Targets, 9)
+
+	for _, name := range allTargets {
+		tr := res.Targets[name]
+		require.NotNil(t, tr, "missing result for target %s", name)
+		indexPath := filepath.Join(tr.OutputPath, "index.html")
+		if name == contracts.TargetDart {
+			assert.Empty(t, tr.DocsPath)
+			assert.NoFileExists(t, indexPath)
+		} else {
+			assert.Equal(t, indexPath, tr.DocsPath)
+			assert.FileExists(t, indexPath)
+			assert.Contains(t, tr.GeneratedFiles, indexPath)
+		}
+	}
+
+	// TypeScript target must no longer emit legacy wayfinder/explorer.html.
+	tsResult := res.Targets[contracts.TargetTypeScript]
+	assert.NoFileExists(t, filepath.Join(tsResult.OutputPath, "wayfinder", "explorer.html"))
+
+	// 2. Disabling with_docs removes stale Wayfinder-generated index.html files.
+	resOff, err := wf.Generate(contracts.GenerateOptions{
+		Targets:      []string{contracts.TargetTypeScript, contracts.TargetGo},
+		ModulePrefix: "github.com/acme/app",
+		WithDocs:     &withDocsFalse,
+	})
+	require.NoError(t, err)
+	for _, name := range []string{contracts.TargetTypeScript, contracts.TargetGo} {
+		tr := resOff.Targets[name]
+		assert.Empty(t, tr.DocsPath)
+		assert.NoFileExists(t, filepath.Join(tr.OutputPath, "index.html"))
+	}
+}

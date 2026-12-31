@@ -21,7 +21,7 @@
 - **HTML form helper variants (`--with-form`)** with automatic `_method` spoofing for `PUT`, `PATCH`, and `DELETE`
 - **Built-in `fetch` HTTP client** (`wayfinder/http.ts`) with JSON/FormData serialization, CSRF header support, timeouts, interceptors, typed `HttpError` (with 422 validation errors), and opt-in per-endpoint `.fetch()` helpers (`--with-http`)
 - **Multi-target generation (`ts`, `dart`, `kotlin`, `ktor`/`kotlin-ktor`, `go`/`golang`, `swift`, `alamofire`/`swift-alamofire`, `java`/`apache-httpclient`, `spring`/`spring-restclient`)** — generate TypeScript (`fetch`), Flutter/Dart (`dio`), Kotlin (`Retrofit` or `Ktor Client` + Coroutines + `kotlinx.serialization`), Go (`net/http` stdlib), Swift (`URLSession` or `Alamofire` + `async/await` + `Codable`/`Sendable`), Java (Apache HttpClient 5 + Jackson), and Spring (Spring 6.1+ `RestClient` + Jackson) standalone client packages in a single run from one shared route & Go AST scan
-- **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `wayfinder/explorer.html` powered by Monaco Editor (with automatic offline fallback) to browse generated files, exported symbols, and routes with search, copy-import helpers, and light/dark themes
+- **Interactive HTML File Explorer (`--with-docs`)** generating a self-contained `<target-path>/index.html` per target powered by Monaco Editor (with automatic offline fallback) and a local browser-persisted `playground/` folder to browse generated files, exported symbols, and routes with search, copy-import helpers, and light/dark themes
 - **Query parameter serialization** (`query` and `mergeQuery`) and global `setUrlDefaults` / `addUrlDefault`
 - **Companion Vite plugin** (`vite-plugin/`) for automatic generation on build and live regeneration when Go route/controller files change
 
@@ -55,16 +55,16 @@ go run . artisan wayfinder:generate
 | `--skip-schemas` | Skip generating Zod validation schemas (`schemas/`) for models and `FormRequest`s |
 | `--with-form` | Generate `.form` HTML form helper variants |
 | `--with-http` | Generate `.fetch` HTTP client helper variants |
-| `--with-docs` | Generate a self-contained interactive HTML file explorer (`wayfinder/explorer.html`) |
+| `--with-docs` | Generate a self-contained interactive HTML file explorer (`<target-path>/index.html`) for each enabled target |
 
 ### Generated Output Structure
 
 ```text
-resources/js/
+resources/wayfinder/ts/
+├── index.html            # Interactive generated file explorer (--with-docs)
 ├── wayfinder/
 │   ├── index.ts          # Core types & runtime helpers
-│   ├── http.ts           # Fetch-based HTTP client runtime
-│   └── explorer.html     # Interactive generated file explorer (--with-docs)
+│   └── http.ts           # Fetch-based HTTP client runtime
 ├── actions/
 │   ├── index.ts
 │   └── app/http/controllers/

@@ -68,7 +68,7 @@ func (g *Generate) Extend() command.Extend {
 			},
 			&command.BoolFlag{
 				Name:  "with-docs",
-				Usage: "Generate an interactive HTML file explorer for generated definitions (wayfinder/explorer.html)",
+				Usage: "Generate an interactive HTML file explorer at <target-path>/index.html for each enabled target",
 			},
 		},
 	}

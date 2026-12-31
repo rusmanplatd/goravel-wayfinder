@@ -55,7 +55,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 			RoutesCount:    8,
 			TypesCount:     12,
 			SchemasCount:   9,
-			DocsPath:       "resources/inertia/wayfinder/explorer.html",
+			DocsPath:       "resources/inertia/index.html",
 			GeneratedFiles: []string{"a.ts", "b.ts"},
 		},
 	}
@@ -99,7 +99,7 @@ func TestGenerateCommandHandle(t *testing.T) {
 	require.NotNil(t, wf.gotOpts.WithDocs)
 	assert.True(t, *wf.gotOpts.WithDocs)
 	assert.Contains(t, ctx.successMsg, "5 actions, 8 named routes, 12 types, and 9 schemas")
-	assert.Contains(t, ctx.successMsg, "explorer: resources/inertia/wayfinder/explorer.html")
+	assert.Contains(t, ctx.successMsg, "explorer: resources/inertia/index.html")
 }
 
 func TestGenerateCommandMultiTarget(t *testing.T) {

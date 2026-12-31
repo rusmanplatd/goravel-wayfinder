@@ -1,0 +1,271 @@
+package explorer
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+)
+
+// WayfinderExplorerMarker is embedded in generated index.html files so stale
+// explorer files can be safely identified and cleaned when with_docs is disabled.
+const WayfinderExplorerMarker = "<!-- goravel-wayfinder-explorer -->"
+
+//go:embed template.html
+var explorerHTMLTemplate string
+
+// Input holds all metadata and generated files required to build a target's index.html explorer.
+type Input struct {
+	Target         string
+	OutputPath     string
+	ModulePrefix   string
+	WithForm       bool
+	WithHttp       bool
+	SkipActions    bool
+	SkipRoutes     bool
+	ActionsCount   int
+	RoutesCount    int
+	TypesCount     int
+	SchemasCount   int
+	GeneratedFiles []string
+	Routes         []*ir.Route
+}
+
+// Data is the JSON payload embedded inside the generated index.html explorer.
+type Data struct {
+	Meta   Meta    `json:"meta"`
+	Files  []File  `json:"files"`
+	Routes []Route `json:"routes"`
+}
+
+// Meta carries target and build metadata for the explorer UI.
+type Meta struct {
+	Target           string `json:"target"`
+	TargetLabel      string `json:"targetLabel"`
+	DefaultLanguage  string `json:"defaultLanguage"`
+	DefaultExtension string `json:"defaultExtension"`
+	StarterContent   string `json:"starterContent"`
+	GeneratedAt      string `json:"generatedAt"`
+	OutputPath       string `json:"outputPath"`
+	ModulePrefix     string `json:"modulePrefix"`
+	WithForm         bool   `json:"withForm"`
+	WithHttp         bool   `json:"withHttp"`
+	Counts           Counts `json:"counts"`
+}
+
+// Counts summarizes generated artifact counts.
+type Counts struct {
+	Files   int `json:"files"`
+	Actions int `json:"actions"`
+	Routes  int `json:"routes"`
+	Types   int `json:"types"`
+	Schemas int `json:"schemas"`
+}
+
+// Symbol represents an exported/top-level declaration inside a generated file.
+type Symbol struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Line int    `json:"line"`
+}
+
+// File represents a generated file embedded in the explorer.
+type File struct {
+	Path     string   `json:"path"`
+	Category string   `json:"category"`
+	Size     int      `json:"size"`
+	Lines    int      `json:"lines"`
+	Content  string   `json:"content"`
+	Exports  []Symbol `json:"exports"`
+}
+
+// RouteParam describes a route path/domain parameter.
+type RouteParam struct {
+	Name     string `json:"name"`
+	Optional bool   `json:"optional,omitempty"`
+	Wildcard bool   `json:"wildcard,omitempty"`
+	IsDomain bool   `json:"isDomain,omitempty"`
+}
+
+// Route describes a normalized Goravel route shown in the explorer's Routes view.
+type Route struct {
+	Methods      []string     `json:"methods"`
+	URL          string       `json:"url"`
+	Name         string       `json:"name,omitempty"`
+	Handler      string       `json:"handler,omitempty"`
+	Domain       string       `json:"domain,omitempty"`
+	Params       []RouteParam `json:"params,omitempty"`
+	ActionFile   string       `json:"actionFile,omitempty"`
+	RouteFile    string       `json:"routeFile,omitempty"`
+	RequestType  string       `json:"requestType,omitempty"`
+	ResponseType string       `json:"responseType,omitempty"`
+}
+
+// Generate builds a self-contained HTML file explorer at <OutputPath>/index.html
+// covering all generated files and normalized routes for the target.
+func Generate(in Input) (string, error) {
+	profile := ProfileForTarget(in.Target)
+	docsPath := filepath.Join(in.OutputPath, "index.html")
+	cleanDocsPath := filepath.Clean(docsPath)
+
+	files := make([]File, 0, len(in.GeneratedFiles))
+	fileSet := make(map[string]bool, len(in.GeneratedFiles))
+
+	for _, absOrRel := range in.GeneratedFiles {
+		if filepath.Clean(absOrRel) == cleanDocsPath {
+			continue
+		}
+		raw, err := os.ReadFile(absOrRel)
+		if err != nil {
+			return "", fmt.Errorf("wayfinder: failed to read generated file %s for explorer: %w", absOrRel, err)
+		}
+
+		rel, err := filepath.Rel(in.OutputPath, absOrRel)
+		if err != nil {
+			rel = absOrRel
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "index.html" {
+			continue
+		}
+		fileSet[rel] = true
+
+		content := string(raw)
+		lineCount := strings.Count(content, "\n")
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			lineCount++
+		}
+
+		files = append(files, File{
+			Path:     rel,
+			Category: classifyGeneratedFile(rel),
+			Size:     len(raw),
+			Lines:    lineCount,
+			Content:  content,
+			Exports:  extractSymbols(rel, content),
+		})
+	}
+
+	routes := make([]Route, 0, len(in.Routes))
+	for _, r := range in.Routes {
+		methods := make([]string, 0, len(r.Methods))
+		for _, m := range r.Methods {
+			methods = append(methods, strings.ToUpper(m))
+		}
+
+		var params []RouteParam
+		for _, p := range r.Parameters {
+			params = append(params, RouteParam{
+				Name:     p.Name,
+				Optional: p.Optional,
+				Wildcard: p.Wildcard,
+				IsDomain: p.IsDomain,
+			})
+		}
+
+		er := Route{
+			Methods:      methods,
+			URL:          r.TemplateURL,
+			Name:         r.Name,
+			Domain:       r.Domain,
+			Params:       params,
+			RequestType:  formatEndpointTypeRef(r.RequestType),
+			ResponseType: formatEndpointTypeRef(r.ResponseType),
+		}
+
+		if r.Handler != nil {
+			er.Handler = r.Handler.Raw
+			if !in.SkipActions {
+				er.ActionFile = matchRouteActionFile(profile.Target, r, files, fileSet)
+			}
+		}
+
+		if r.Name != "" && !in.SkipRoutes {
+			er.RouteFile = matchRouteNamedFile(profile.Target, r, files, fileSet)
+		}
+
+		routes = append(routes, er)
+	}
+
+	payload := Data{
+		Meta: Meta{
+			Target:           profile.Target,
+			TargetLabel:      profile.Label,
+			DefaultLanguage:  profile.DefaultLanguage,
+			DefaultExtension: profile.DefaultExtension,
+			StarterContent:   profile.StarterContent,
+			GeneratedAt:      time.Now().UTC().Format(time.RFC3339),
+			OutputPath:       filepath.ToSlash(in.OutputPath),
+			ModulePrefix:     in.ModulePrefix,
+			WithForm:         in.WithForm,
+			WithHttp:         in.WithHttp,
+			Counts: Counts{
+				Files:   len(files),
+				Actions: in.ActionsCount,
+				Routes:  in.RoutesCount,
+				Types:   in.TypesCount,
+				Schemas: in.SchemasCount,
+			},
+		},
+		Files:  files,
+		Routes: routes,
+	}
+
+	rawJSON, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("wayfinder: failed to marshal explorer data: %w", err)
+	}
+
+	// Escape sequences that could terminate or interfere with an inline <script> block.
+	safeJSON := strings.ReplaceAll(string(rawJSON), "</", `<\/`)
+	safeJSON = strings.ReplaceAll(safeJSON, "<!--", `<\!--`)
+
+	html := strings.Replace(explorerHTMLTemplate, "__WAYFINDER_DATA__", safeJSON, 1)
+
+	if err := target.WriteFileWithDirs(docsPath, html); err != nil {
+		return "", err
+	}
+	return docsPath, nil
+}
+
+// CleanStale removes <outputPath>/index.html if it exists and was generated by Wayfinder.
+func CleanStale(outputPath string) error {
+	if strings.TrimSpace(outputPath) == "" {
+		return nil
+	}
+	docsPath := filepath.Join(outputPath, "index.html")
+	raw, err := os.ReadFile(docsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("wayfinder: failed to inspect %s: %w", docsPath, err)
+	}
+	if strings.Contains(string(raw), WayfinderExplorerMarker) {
+		if err := os.Remove(docsPath); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("wayfinder: failed to remove stale explorer %s: %w", docsPath, err)
+		}
+	}
+	return nil
+}
+
+func formatEndpointTypeRef(ref *ir.EndpointTypeRef) string {
+	if ref == nil || len(ref.Parts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range ref.Parts {
+		if p.TypeName != "" {
+			b.WriteString(p.TypeName)
+		} else {
+			b.WriteString(p.Literal)
+		}
+	}
+	return b.String()
+}

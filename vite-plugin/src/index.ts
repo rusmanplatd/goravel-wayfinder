@@ -45,7 +45,7 @@ export interface WayfinderOptions {
     httpClient?: boolean;
 
     /**
-     * Whether to generate the interactive HTML file explorer (`wayfinder/explorer.html`).
+     * Whether to generate the interactive HTML file explorer (`<target-path>/index.html`).
      * @default true
      */
     docs?: boolean;

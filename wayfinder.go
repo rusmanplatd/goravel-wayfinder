@@ -10,6 +10,7 @@ import (
 	"github.com/goravel/framework/contracts/route"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/explorer"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/alamofire"
@@ -155,6 +156,34 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		tr, genErr := gen.Generate(sharedCtx, targetCfg)
 		if genErr != nil {
 			return nil, genErr
+		}
+
+		if targetCfg.WithDocs {
+			docsPath, docsErr := explorer.Generate(explorer.Input{
+				Target:         targetCfg.Target,
+				OutputPath:     tr.OutputPath,
+				ModulePrefix:   sharedCtx.ModulePrefix,
+				WithForm:       targetCfg.WithForm,
+				WithHttp:       targetCfg.WithHttp,
+				SkipActions:    targetCfg.SkipActions,
+				SkipRoutes:     targetCfg.SkipRoutes,
+				ActionsCount:   tr.ActionsCount,
+				RoutesCount:    tr.RoutesCount,
+				TypesCount:     tr.TypesCount,
+				SchemasCount:   tr.SchemasCount,
+				GeneratedFiles: tr.GeneratedFiles,
+				Routes:         sharedCtx.Routes,
+			})
+			if docsErr != nil {
+				return nil, docsErr
+			}
+			tr.DocsPath = docsPath
+			tr.GeneratedFiles = append(tr.GeneratedFiles, docsPath)
+			sort.Strings(tr.GeneratedFiles)
+		} else {
+			if cleanErr := explorer.CleanStale(tr.OutputPath); cleanErr != nil {
+				return nil, cleanErr
+			}
 		}
 
 		targetResults[targetCfg.Target] = tr

@@ -116,32 +116,6 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 
 	sort.Strings(generatedFiles)
 
-	// 5. Generate interactive HTML file explorer (wayfinder/explorer.html) if requested.
-	docsPath := ""
-	if opts.WithDocs {
-		var err error
-		docsPath, err = generateExplorerDocs(explorerInput{
-			OutputPath:     outputPath,
-			WayfinderDir:   wayfinderDir,
-			ModulePrefix:   shared.ModulePrefix,
-			WithForm:       opts.WithForm,
-			WithHttp:       opts.WithHttp,
-			SkipActions:    opts.SkipActions,
-			SkipRoutes:     opts.SkipRoutes,
-			ActionsCount:   actionsCount,
-			RoutesCount:    routesCount,
-			TypesCount:     typesCount,
-			SchemasCount:   schemasCount,
-			GeneratedFiles: generatedFiles,
-			Routes:         shared.Routes,
-		})
-		if err != nil {
-			return nil, err
-		}
-		generatedFiles = append(generatedFiles, docsPath)
-		sort.Strings(generatedFiles)
-	}
-
 	return &contracts.TargetResult{
 		Target:         contracts.TargetTypeScript,
 		OutputPath:     outputPath,
@@ -149,7 +123,6 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		RoutesCount:    routesCount,
 		TypesCount:     typesCount,
 		SchemasCount:   schemasCount,
-		DocsPath:       docsPath,
 		GeneratedFiles: generatedFiles,
 	}, nil
 }
