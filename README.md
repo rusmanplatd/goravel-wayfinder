@@ -62,6 +62,7 @@ go run . artisan wayfinder:generate
 ```text
 resources/wayfinder/ts/
 ├── index.html            # Interactive generated file explorer (--with-docs)
+├── wayfinder-runtime/    # Offline playground runtime (TS transpiler; Go target packs yaegi WASM)
 ├── wayfinder/
 │   ├── index.ts          # Core types & runtime helpers
 │   └── http.ts           # Fetch-based HTTP client runtime

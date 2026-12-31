@@ -16,6 +16,7 @@ type TargetProfile struct {
 	DefaultLanguage  string
 	DefaultExtension string
 	StarterContent   string
+	Runnable         bool
 }
 
 // ProfileForTarget returns the explorer profile for a canonical Wayfinder target name.
@@ -27,7 +28,8 @@ func ProfileForTarget(targetName string) TargetProfile {
 			Label:            "TypeScript",
 			DefaultLanguage:  "typescript",
 			DefaultExtension: "ts",
-			StarterContent:   "// Playground scratchpad (saved locally in your browser)\n// Try importing from '../actions/...', '../routes/...', or '../types/...'\n\nexport const hello = 'Wayfinder Playground';\n",
+			StarterContent:   "// Playground scratchpad (saved locally in your browser)\n// Press Ctrl+Enter (or click Run) to execute directly in the browser.\n// Try importing from '../actions/...', '../routes/...', or '../types/...'\n\nfunction main(): void {\n  const message: string = 'Hello from Wayfinder TypeScript Playground!';\n  console.log(message);\n  console.log('1 + 2 =', 1 + 2);\n}\n\nmain();\n",
+			Runnable:         true,
 		}
 	case contracts.TargetDart:
 		return TargetProfile{
@@ -43,7 +45,8 @@ func ProfileForTarget(targetName string) TargetProfile {
 			Label:            "Go / net/http",
 			DefaultLanguage:  "go",
 			DefaultExtension: "go",
-			StarterContent:   "// Playground scratchpad (saved locally in your browser)\npackage playground\n\nfunc Example() string {\n\treturn \"Wayfinder Go Playground\"\n}\n",
+			StarterContent:   "// Playground scratchpad (saved locally in your browser)\n// Press Ctrl+Enter (or click Run) to execute offline via Go WASM (yaegi).\npackage main\n\nimport \"fmt\"\n\nfunc main() {\n\tmessage := \"Hello from Wayfinder Go WASM Playground!\"\n\tfmt.Println(message)\n\tfmt.Println(\"1 + 2 =\", 1+2)\n}\n",
+			Runnable:         true,
 		}
 	case contracts.TargetKotlin:
 		return TargetProfile{
@@ -136,15 +139,15 @@ func classifyGeneratedFile(relPath string) string {
 }
 
 var (
-	tsExportRegex    = regexp.MustCompile(`^export\s+(?:declare\s+)?(?:async\s+)?(const|function|interface|type|enum|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
-	dartDeclRegex    = regexp.MustCompile(`^(?:abstract\s+|sealed\s+|base\s+|final\s+|interface\s+)*(class|enum|typedef|mixin|extension)\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	dartConstRegex   = regexp.MustCompile(`^(?:final|const)\s+(?:[A-Za-z0-9_<>?,\s]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)
-	goTypeRegex      = regexp.MustCompile(`^type\s+([A-Z][A-Za-z0-9_]*)\s+(struct|interface|\S+)`)
-	goFuncRegex      = regexp.MustCompile(`^func\s+(?:\([^)]+\)\s+)?([A-Z][A-Za-z0-9_]*)\s*[\[(]`)
-	goConstVarRegex  = regexp.MustCompile(`^(const|var)\s+([A-Z][A-Za-z0-9_]*)\b`)
-	kotlinDeclRegex  = regexp.MustCompile(`^(?:(?:public|internal|open|sealed|abstract|data|enum|annotation|value|inline|suspend)\s+)*(class|interface|object|typealias|fun)\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	swiftDeclRegex   = regexp.MustCompile(`^(?:(?:public|open|internal|final|indirect|nonisolated|static)\s+)*(struct|class|enum|protocol|actor|typealias|func)\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	javaDeclRegex    = regexp.MustCompile(`^(?:(?:public|protected|abstract|final|static|sealed|non-sealed)\s+)*(class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	tsExportRegex   = regexp.MustCompile(`^export\s+(?:declare\s+)?(?:async\s+)?(const|function|interface|type|enum|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)
+	dartDeclRegex   = regexp.MustCompile(`^(?:abstract\s+|sealed\s+|base\s+|final\s+|interface\s+)*(class|enum|typedef|mixin|extension)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	dartConstRegex  = regexp.MustCompile(`^(?:final|const)\s+(?:[A-Za-z0-9_<>?,\s]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`)
+	goTypeRegex     = regexp.MustCompile(`^type\s+([A-Z][A-Za-z0-9_]*)\s+(struct|interface|\S+)`)
+	goFuncRegex     = regexp.MustCompile(`^func\s+(?:\([^)]+\)\s+)?([A-Z][A-Za-z0-9_]*)\s*[\[(]`)
+	goConstVarRegex = regexp.MustCompile(`^(const|var)\s+([A-Z][A-Za-z0-9_]*)\b`)
+	kotlinDeclRegex = regexp.MustCompile(`^(?:(?:public|internal|open|sealed|abstract|data|enum|annotation|value|inline|suspend)\s+)*(class|interface|object|typealias|fun)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	swiftDeclRegex  = regexp.MustCompile(`^(?:(?:public|open|internal|final|indirect|nonisolated|static)\s+)*(struct|class|enum|protocol|actor|typealias|func)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	javaDeclRegex   = regexp.MustCompile(`^(?:(?:public|protected|abstract|final|static|sealed|non-sealed)\s+)*(class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)`)
 )
 
 func extractSymbols(relPath, content string) []Symbol {

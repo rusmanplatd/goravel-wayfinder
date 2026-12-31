@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rusmanplatd/goravel-wayfinder/contracts"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
@@ -44,19 +45,27 @@ type Data struct {
 	Routes []Route `json:"routes"`
 }
 
+// Result holds the paths emitted by explorer generation (index.html and any offline runtime files).
+type Result struct {
+	DocsPath     string
+	RuntimeFiles []string
+}
+
 // Meta carries target and build metadata for the explorer UI.
 type Meta struct {
-	Target           string `json:"target"`
-	TargetLabel      string `json:"targetLabel"`
-	DefaultLanguage  string `json:"defaultLanguage"`
-	DefaultExtension string `json:"defaultExtension"`
-	StarterContent   string `json:"starterContent"`
-	GeneratedAt      string `json:"generatedAt"`
-	OutputPath       string `json:"outputPath"`
-	ModulePrefix     string `json:"modulePrefix"`
-	WithForm         bool   `json:"withForm"`
-	WithHttp         bool   `json:"withHttp"`
-	Counts           Counts `json:"counts"`
+	Target           string   `json:"target"`
+	TargetLabel      string   `json:"targetLabel"`
+	DefaultLanguage  string   `json:"defaultLanguage"`
+	DefaultExtension string   `json:"defaultExtension"`
+	StarterContent   string   `json:"starterContent"`
+	Runnable         bool     `json:"runnable"`
+	RuntimeFiles     []string `json:"runtimeFiles,omitempty"`
+	GeneratedAt      string   `json:"generatedAt"`
+	OutputPath       string   `json:"outputPath"`
+	ModulePrefix     string   `json:"modulePrefix"`
+	WithForm         bool     `json:"withForm"`
+	WithHttp         bool     `json:"withHttp"`
+	Counts           Counts   `json:"counts"`
 }
 
 // Counts summarizes generated artifact counts.
@@ -108,8 +117,8 @@ type Route struct {
 }
 
 // Generate builds a self-contained HTML file explorer at <OutputPath>/index.html
-// covering all generated files and normalized routes for the target.
-func Generate(in Input) (string, error) {
+// (plus offline runtime sidecar files under <OutputPath>/wayfinder-runtime/ for runnable targets).
+func Generate(in Input) (*Result, error) {
 	profile := ProfileForTarget(in.Target)
 	docsPath := filepath.Join(in.OutputPath, "index.html")
 	cleanDocsPath := filepath.Clean(docsPath)
@@ -123,7 +132,7 @@ func Generate(in Input) (string, error) {
 		}
 		raw, err := os.ReadFile(absOrRel)
 		if err != nil {
-			return "", fmt.Errorf("wayfinder: failed to read generated file %s for explorer: %w", absOrRel, err)
+			return nil, fmt.Errorf("wayfinder: failed to read generated file %s for explorer: %w", absOrRel, err)
 		}
 
 		rel, err := filepath.Rel(in.OutputPath, absOrRel)
@@ -131,7 +140,7 @@ func Generate(in Input) (string, error) {
 			rel = absOrRel
 		}
 		rel = filepath.ToSlash(rel)
-		if rel == "index.html" {
+		if rel == "index.html" || strings.HasPrefix(rel, runtimeDirName+"/") {
 			continue
 		}
 		fileSet[rel] = true
@@ -150,6 +159,28 @@ func Generate(in Input) (string, error) {
 			Content:  content,
 			Exports:  extractSymbols(rel, content),
 		})
+	}
+
+	var runtimeAbsPaths []string
+	var runtimeRelPaths []string
+	switch profile.Target {
+	case contracts.TargetTypeScript:
+		rtFiles, rtErr := writeTSOfflineRuntime(in.OutputPath)
+		if rtErr != nil {
+			return nil, rtErr
+		}
+		runtimeAbsPaths = append(runtimeAbsPaths, rtFiles...)
+	case contracts.TargetGo:
+		rtFiles, rtErr := writeGoWasmRuntime(in.OutputPath)
+		if rtErr != nil {
+			return nil, rtErr
+		}
+		runtimeAbsPaths = append(runtimeAbsPaths, rtFiles...)
+	}
+	for _, p := range runtimeAbsPaths {
+		if rel, err := filepath.Rel(in.OutputPath, p); err == nil {
+			runtimeRelPaths = append(runtimeRelPaths, filepath.ToSlash(rel))
+		}
 	}
 
 	routes := make([]Route, 0, len(in.Routes))
@@ -200,6 +231,8 @@ func Generate(in Input) (string, error) {
 			DefaultLanguage:  profile.DefaultLanguage,
 			DefaultExtension: profile.DefaultExtension,
 			StarterContent:   profile.StarterContent,
+			Runnable:         profile.Runnable,
+			RuntimeFiles:     runtimeRelPaths,
 			GeneratedAt:      time.Now().UTC().Format(time.RFC3339),
 			OutputPath:       filepath.ToSlash(in.OutputPath),
 			ModulePrefix:     in.ModulePrefix,
@@ -219,7 +252,7 @@ func Generate(in Input) (string, error) {
 
 	rawJSON, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("wayfinder: failed to marshal explorer data: %w", err)
+		return nil, fmt.Errorf("wayfinder: failed to marshal explorer data: %w", err)
 	}
 
 	// Escape sequences that could terminate or interfere with an inline <script> block.
@@ -229,27 +262,36 @@ func Generate(in Input) (string, error) {
 	html := strings.Replace(explorerHTMLTemplate, "__WAYFINDER_DATA__", safeJSON, 1)
 
 	if err := target.WriteFileWithDirs(docsPath, html); err != nil {
-		return "", err
+		return nil, err
 	}
-	return docsPath, nil
+	return &Result{
+		DocsPath:     docsPath,
+		RuntimeFiles: runtimeAbsPaths,
+	}, nil
 }
 
-// CleanStale removes <outputPath>/index.html if it exists and was generated by Wayfinder.
+// CleanStale removes <outputPath>/index.html and <outputPath>/wayfinder-runtime/
+// if they exist and were generated by Wayfinder.
 func CleanStale(outputPath string) error {
 	if strings.TrimSpace(outputPath) == "" {
 		return nil
 	}
 	docsPath := filepath.Join(outputPath, "index.html")
-	raw, err := os.ReadFile(docsPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+	if raw, err := os.ReadFile(docsPath); err == nil {
+		if strings.Contains(string(raw), WayfinderExplorerMarker) {
+			if err := os.Remove(docsPath); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("wayfinder: failed to remove stale explorer %s: %w", docsPath, err)
+			}
 		}
+	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("wayfinder: failed to inspect %s: %w", docsPath, err)
 	}
-	if strings.Contains(string(raw), WayfinderExplorerMarker) {
-		if err := os.Remove(docsPath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("wayfinder: failed to remove stale explorer %s: %w", docsPath, err)
+
+	runtimeDir := filepath.Join(outputPath, runtimeDirName)
+	markerPath := filepath.Join(runtimeDir, runtimeMarkerFile)
+	if _, err := os.Stat(markerPath); err == nil {
+		if err := os.RemoveAll(runtimeDir); err != nil {
+			return fmt.Errorf("wayfinder: failed to remove stale runtime dir %s: %w", runtimeDir, err)
 		}
 	}
 	return nil

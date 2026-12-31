@@ -1953,6 +1953,54 @@
     }
     .pg-toast.warn { border-color: var(--warn); color: var(--warn); }
 
+    .tb-btn.run-btn {
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid rgba(63, 185, 80, 0.4);
+      font-weight: 600;
+      padding: 2px 9px;
+    }
+    .tb-btn.run-btn:hover { background: var(--success); color: #ffffff; }
+    .tb-btn.run-btn:disabled { opacity: 0.55; cursor: wait; }
+
+    .console-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--sidebar-bg);
+      flex-wrap: wrap;
+    }
+    .console-base-label { font-size: 11px; color: var(--text-muted); }
+    .console-base-input {
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--input-border);
+      border-radius: 4px;
+      padding: 3px 7px;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      width: 220px;
+    }
+    .console-base-input:focus { outline: none; border-color: var(--input-focus); }
+    .console-entries {
+      padding: 8px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .console-entry {
+      padding: 3px 6px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .console-entry.warn { color: var(--warn); background: var(--warn-soft); }
+    .console-entry.error { color: var(--danger); background: var(--danger-soft); }
+    .console-entry.meta { color: var(--text-muted); font-size: 11px; }
+    .console-entry.info { color: var(--accent); }
+
     @media (max-width: 820px) {
       .titlebar { grid-template-columns: auto 1fr auto; }
       .command-center-kbd { display: none; }
@@ -2112,6 +2160,7 @@
             <div class="tabs-bar">
               <div class="editor-tabs" id="editorTabs"></div>
               <div class="editor-actions">
+                <button class="tb-btn run-btn hidden" id="btnRunPlayground" title="Run Playground File (Ctrl/Cmd+Enter or F5)">&#x25B6; Run</button>
                 <button class="tb-btn" id="btnFind" title="Find in file (Ctrl/Cmd+F)">Find</button>
                 <button class="tb-btn" id="btnWrap" title="Toggle word wrap">Wrap</button>
                 <button class="tb-btn active" id="btnMinimap" title="Toggle minimap">Map</button>
@@ -2157,6 +2206,7 @@
         <section class="bottom-panel hidden" id="bottomPanel">
           <div class="panel-tabs-bar">
             <div class="panel-tabs">
+              <button class="panel-tab hidden" data-panel="console" id="ptConsole">Console <span class="panel-count" id="consoleCount">0</span></button>
               <button class="panel-tab active" data-panel="problems" id="ptProblems">Problems <span class="panel-count" id="problemsCount">0</span></button>
               <button class="panel-tab" data-panel="output" id="ptOutput">Output</button>
               <button class="panel-tab" data-panel="stats" id="ptStats">Stats</button>
@@ -2243,6 +2293,12 @@
       var DEFAULT_LANG = META.defaultLanguage || "typescript";
       var DEFAULT_EXT = META.defaultExtension || "ts";
       var STARTER_CONTENT = META.starterContent || "// Playground scratchpad (saved locally in your browser)\n";
+      var IS_RUNNABLE = !!META.runnable;
+      var BASE_URL_STORAGE_KEY = "wayfinder-explorer-baseurl::" + TARGET_ID;
+      var consoleEntries = [];
+      var isRunningPlayground = false;
+      var runBaseUrl = "";
+      try { runBaseUrl = localStorage.getItem(BASE_URL_STORAGE_KEY) || ""; } catch (e) {}
 
       var PG_STORAGE_KEY = "wayfinder-explorer-playground::" + TARGET_ID + "::" + (META.outputPath || "default");
       var pgState = { version: 1, folders: ["playground"], files: {} };
@@ -2533,6 +2589,10 @@
       var elCodeScroll = document.getElementById("codeScroll");
       var elCodeBody = document.getElementById("codeBody");
 
+      var elBtnRunPlayground = document.getElementById("btnRunPlayground");
+      var elPtConsole = document.getElementById("ptConsole");
+      var elConsoleCount = document.getElementById("consoleCount");
+      if (IS_RUNNABLE && elPtConsole) elPtConsole.classList.remove("hidden");
       var elBtnFind = document.getElementById("btnFind");
       var elBtnWrap = document.getElementById("btnWrap");
       var elBtnMinimap = document.getElementById("btnMinimap");
@@ -3589,11 +3649,11 @@
 
             var tsDefaults = m.languages.typescript.typescriptDefaults;
             tsDefaults.setCompilerOptions({
-              target: m.languages.typescript.ScriptTarget.ESNext,
-              module: m.languages.typescript.ModuleKind.ESNext,
+              target: m.languages.typescript.ScriptTarget.ES2020,
+              module: m.languages.typescript.ModuleKind.CommonJS,
               moduleResolution: m.languages.typescript.ModuleResolutionKind.NodeJs,
               allowNonTsExtensions: true,
-              noEmit: true,
+              noEmit: false,
               esModuleInterop: true
             });
             tsDefaults.setDiagnosticsOptions({
@@ -3832,6 +3892,20 @@
               guides: { indentation: true, bracketPairs: true }
             });
 
+            monacoEditor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, function () {
+              if (IS_RUNNABLE && state.selectedFile && isPlaygroundPath(state.selectedFile)) {
+                runActivePlayground();
+              }
+            });
+            monacoEditor.addCommand(m.KeyCode.F5, function () {
+              if (IS_RUNNABLE && state.selectedFile && isPlaygroundPath(state.selectedFile)) {
+                runActivePlayground();
+              }
+            });
+            monacoEditor.addCommand(m.KeyMod.Alt | m.KeyMod.Shift | m.KeyCode.KeyC, function () {
+              if (IS_RUNNABLE) clearConsole();
+            });
+
             monacoEditor.onDidChangeCursorPosition(function (e) {
               if (elStatusCursor && e.position) {
                 elStatusCursor.textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column;
@@ -3908,6 +3982,12 @@
         renderBreadcrumbs(file);
 
         var isPg = isPlaygroundPath(file.path);
+        if (elBtnRunPlayground) {
+          var canRun = IS_RUNNABLE && isPg;
+          elBtnRunPlayground.classList.toggle("hidden", !canRun);
+          elBtnRunPlayground.disabled = isRunningPlayground;
+          elBtnRunPlayground.textContent = isRunningPlayground ? "Running..." : "\u25B6 Run";
+        }
         var activeLang = getLanguageForPath(file.path);
         if (elStatusLang) {
           elStatusLang.textContent = languageDisplayName(activeLang) + (isPg ? " (Writable)" : " (Read-only)");
@@ -4239,6 +4319,334 @@
         if (monacoState === "ready" && monacoEditor) setTimeout(function () { monacoEditor.layout(); }, 0);
       }
 
+      var loadedScriptCache = {};
+      function loadRuntimeScript(src) {
+        if (loadedScriptCache[src]) return loadedScriptCache[src];
+        loadedScriptCache[src] = new Promise(function (resolve, reject) {
+          var s = document.createElement("script");
+          s.src = src;
+          s.async = false;
+          s.onload = function () { resolve(); };
+          s.onerror = function () {
+            delete loadedScriptCache[src];
+            reject(new Error("Failed to load offline runtime script: " + src));
+          };
+          document.head.appendChild(s);
+        });
+        return loadedScriptCache[src];
+      }
+
+      function appendConsole(kind, text) {
+        consoleEntries.push({ kind: kind || "log", text: String(text === undefined ? "" : text) });
+        if (consoleEntries.length > 500) consoleEntries.shift();
+        if (elConsoleCount) elConsoleCount.textContent = String(consoleEntries.length);
+        if (state.panelOpen && state.panelTab === "console") {
+          renderConsoleEntriesOnly();
+        }
+      }
+
+      function clearConsole() {
+        consoleEntries = [];
+        if (elConsoleCount) elConsoleCount.textContent = "0";
+        if (state.panelOpen && state.panelTab === "console") {
+          renderConsoleEntriesOnly();
+        }
+      }
+
+      function renderConsoleEntriesOnly() {
+        var box = document.getElementById("consoleEntriesBox");
+        if (!box) return;
+        if (consoleEntries.length === 0) {
+          box.innerHTML = '<div class="tree-empty">Click Run (Ctrl+Enter) on a playground file to see output here.</div>';
+          return;
+        }
+        box.innerHTML = consoleEntries.map(function (entry) {
+          return '<div class="console-entry ' + escapeHTML(entry.kind) + '">' + escapeHTML(entry.text) + "</div>";
+        }).join("");
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function setRunBusy(busy) {
+        isRunningPlayground = !!busy;
+        if (elBtnRunPlayground) {
+          elBtnRunPlayground.disabled = isRunningPlayground;
+          elBtnRunPlayground.textContent = isRunningPlayground ? "Running..." : "\u25B6 Run";
+        }
+      }
+
+      function resolveVirtualTSPath(fromPath, spec) {
+        var s = String(spec || "").trim();
+        if (!s) return null;
+        var basePath = "";
+        if (s.indexOf("@/") === 0) {
+          basePath = s.slice(2);
+        } else if (s.indexOf("./") === 0 || s.indexOf("../") === 0) {
+          var dirParts = fromPath.split("/").slice(0, -1);
+          var segs = s.split("/");
+          for (var i = 0; i < segs.length; i++) {
+            var seg = segs[i];
+            if (!seg || seg === ".") continue;
+            if (seg === "..") {
+              if (dirParts.length > 0) dirParts.pop();
+            } else {
+              dirParts.push(seg);
+            }
+          }
+          basePath = dirParts.join("/");
+        } else {
+          return null;
+        }
+        var candidates = [basePath, basePath + ".ts", basePath + ".js", basePath + "/index.ts", basePath + "/index.js"];
+        for (var ci = 0; ci < candidates.length; ci++) {
+          if (FILE_BY_PATH[candidates[ci]]) return candidates[ci];
+        }
+        return null;
+      }
+
+      async function transpileTSFile(filePath, content) {
+        if (monacoState === "ready" && window.monaco && window.monaco.languages && window.monaco.languages.typescript) {
+          try {
+            var model = getOrCreateMonacoModel(filePath);
+            if (model) {
+              var getWorker = await window.monaco.languages.typescript.getTypeScriptWorker();
+              var client = await getWorker(model.uri);
+              var emit = await client.getEmitOutput(model.uri.toString());
+              if (emit && emit.outputFiles && emit.outputFiles.length > 0 && emit.outputFiles[0].text) {
+                return emit.outputFiles[0].text;
+              }
+            }
+          } catch (e) {}
+        }
+        if (typeof window.__WAYFINDER_TS_TRANSPILE__ !== "function") {
+          await loadRuntimeScript("./wayfinder-runtime/ts-offline.js");
+        }
+        if (typeof window.__WAYFINDER_TS_TRANSPILE__ === "function") {
+          return window.__WAYFINDER_TS_TRANSPILE__(content);
+        }
+        return content;
+      }
+
+      var activeTSIframe = null;
+      var activeTSMsgHandler = null;
+
+      async function runTypeScriptPlayground(entryPath) {
+        var started = performance.now();
+        var compiledModules = {};
+        var queue = [entryPath];
+        var visited = {};
+
+        while (queue.length > 0) {
+          var cur = queue.shift();
+          if (visited[cur] || !FILE_BY_PATH[cur]) continue;
+          visited[cur] = true;
+          var jsCode = await transpileTSFile(cur, FILE_BY_PATH[cur].content);
+          compiledModules[cur] = jsCode;
+
+          var reqRe = /require\(["']([^"']+)["']\)/g;
+          var m;
+          while ((m = reqRe.exec(jsCode)) !== null) {
+            var resolved = resolveVirtualTSPath(cur, m[1]);
+            if (resolved && !visited[resolved]) queue.push(resolved);
+          }
+        }
+
+        if (activeTSMsgHandler) {
+          window.removeEventListener("message", activeTSMsgHandler);
+          activeTSMsgHandler = null;
+        }
+        if (activeTSIframe && activeTSIframe.parentNode) {
+          activeTSIframe.parentNode.removeChild(activeTSIframe);
+          activeTSIframe = null;
+        }
+
+        var runId = "wf_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+        var iframe = document.createElement("iframe");
+        iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+        iframe.style.display = "none";
+        activeTSIframe = iframe;
+
+        await new Promise(function (resolve) {
+          var settled = false;
+          function finish() {
+            if (settled) return;
+            settled = true;
+            resolve();
+          }
+
+          activeTSMsgHandler = function (ev) {
+            var d = ev && ev.data;
+            if (!d || d.__wfRunId !== runId) return;
+            if (d.kind === "done") {
+              var ms = Math.round(performance.now() - started);
+              appendConsole("meta", "Finished in " + ms + " ms");
+              finish();
+              return;
+            }
+            appendConsole(d.kind || "log", d.text);
+          };
+          window.addEventListener("message", activeTSMsgHandler);
+
+          var payloadJSON = JSON.stringify({
+            runId: runId,
+            entry: entryPath,
+            baseUrl: runBaseUrl || "",
+            modules: compiledModules
+          }).replace(/<\//g, "<\\/");
+
+          var runnerScript = [
+            "(function(){",
+            "var cfg = " + payloadJSON + ";",
+            "function send(kind, text){ parent.postMessage({ __wfRunId: cfg.runId, kind: kind, text: text }, '*'); }",
+            "function fmt(args){ return Array.prototype.slice.call(args).map(function(a){ if(typeof a === 'string') return a; try { return JSON.stringify(a, null, 2); } catch(e){ return String(a); } }).join(' '); }",
+            "['log','info','warn','error'].forEach(function(k){ console[k] = function(){ send(k, fmt(arguments)); }; });",
+            "window.onerror = function(msg, src, ln){ send('error', String(msg) + (ln ? ' (line ' + ln + ')' : '')); };",
+            "window.addEventListener('unhandledrejection', function(e){ var r = e && e.reason; send('error', 'Unhandled rejection: ' + (r && r.stack ? r.stack : String(r))); });",
+            "var origFetch = window.fetch ? window.fetch.bind(window) : null;",
+            "if (origFetch && cfg.baseUrl) {",
+            "  var b = cfg.baseUrl.replace(/\\/+$/, '');",
+            "  window.fetch = function(input, init){",
+            "    if (typeof input === 'string' && input.indexOf('/') === 0) input = b + input;",
+            "    return origFetch(input, init);",
+            "  };",
+            "}",
+            "window.__WAYFINDER_BASE_URL__ = cfg.baseUrl;",
+            "var cache = {};",
+            "function resolvePath(fromPath, spec){",
+            "  var base = '';",
+            "  if (spec.indexOf('@/') === 0) base = spec.slice(2);",
+            "  else if (spec.indexOf('./') === 0 || spec.indexOf('../') === 0) {",
+            "    var dp = fromPath.split('/').slice(0, -1);",
+            "    spec.split('/').forEach(function(seg){ if(!seg || seg === '.') return; if(seg === '..'){ if(dp.length) dp.pop(); } else dp.push(seg); });",
+            "    base = dp.join('/');",
+            "  } else return null;",
+            "  var cands = [base, base+'.ts', base+'.js', base+'/index.ts', base+'/index.js'];",
+            "  for (var i=0;i<cands.length;i++){ if (Object.prototype.hasOwnProperty.call(cfg.modules, cands[i])) return cands[i]; }",
+            "  return null;",
+            "}",
+            "function makeRequire(fromPath){",
+            "  return function(spec){",
+            "    if (spec === 'zod') return { z: new Proxy({}, { get: function(){ return function(){ return {}; }; } }) };",
+            "    var target = resolvePath(fromPath, spec);",
+            "    if (!target) throw new Error('Cannot resolve module \"' + spec + '\" from ' + fromPath);",
+            "    if (cache[target]) return cache[target].exports;",
+            "    var mod = { exports: {} };",
+            "    cache[target] = mod;",
+            "    var fn = new Function('require', 'exports', 'module', cfg.modules[target]);",
+            "    fn(makeRequire(target), mod.exports, mod);",
+            "    return mod.exports;",
+            "  };",
+            "}",
+            "Promise.resolve().then(function(){",
+            "  var entryMod = { exports: {} };",
+            "  cache[cfg.entry] = entryMod;",
+            "  var fn = new Function('require', 'exports', 'module', 'return (async function(){ ' + cfg.modules[cfg.entry] + '\\n })();');",
+            "  return fn(makeRequire(cfg.entry), entryMod.exports, entryMod);",
+            "}).then(function(ret){",
+            "  if (ret !== undefined) send('info', '=> ' + (typeof ret === 'string' ? ret : JSON.stringify(ret, null, 2)));",
+            "  send('done', '');",
+            "}, function(err){",
+            "  send('error', err && err.stack ? err.stack : String(err));",
+            "  send('done', '');",
+            "});",
+            "})();"
+          ].join("\n");
+
+          iframe.srcdoc = "<!DOCTYPE html><html><body><script>" + runnerScript + "<\/script></body></html>";
+          document.body.appendChild(iframe);
+          setTimeout(finish, 15000);
+        });
+      }
+
+      var goWasmInitPromise = null;
+      async function ensureGoWasmReady() {
+        if (window.__wayfinderGoReady && typeof window.__wayfinderRunGo === "function") return;
+        if (goWasmInitPromise) return goWasmInitPromise;
+
+        goWasmInitPromise = (async function () {
+          appendConsole("meta", "Loading offline Go WASM runtime (first run only)...");
+          if (typeof window.Go !== "function") {
+            await loadRuntimeScript("./wayfinder-runtime/wasm_exec.js");
+          }
+          if (!window.__WAYFINDER_YAEGI_WASM_GZ_B64__) {
+            await loadRuntimeScript("./wayfinder-runtime/yaegi.wasm.js");
+          }
+          if (typeof window.Go !== "function" || !window.__WAYFINDER_YAEGI_WASM_GZ_B64__) {
+            throw new Error("Go WASM runtime assets missing in ./wayfinder-runtime/");
+          }
+
+          var b64 = window.__WAYFINDER_YAEGI_WASM_GZ_B64__;
+          var binStr = atob(b64);
+          var gzBytes = new Uint8Array(binStr.length);
+          for (var i = 0; i < binStr.length; i++) gzBytes[i] = binStr.charCodeAt(i);
+
+          var wasmBytes;
+          if (typeof DecompressionStream === "function") {
+            var ds = new DecompressionStream("gzip");
+            var stream = new Response(gzBytes).body.pipeThrough(ds);
+            wasmBytes = await new Response(stream).arrayBuffer();
+          } else {
+            throw new Error("Browser does not support DecompressionStream('gzip') required to unpack Go WASM runtime.");
+          }
+
+          var go = new window.Go();
+          var inst = await WebAssembly.instantiate(wasmBytes, go.importObject);
+          go.run(inst.instance);
+
+          for (var wait = 0; wait < 100; wait++) {
+            if (window.__wayfinderGoReady && typeof window.__wayfinderRunGo === "function") return;
+            await new Promise(function (r) { setTimeout(r, 25); });
+          }
+          throw new Error("Timed out waiting for Go WASM runner initialization.");
+        })().catch(function (err) {
+          goWasmInitPromise = null;
+          throw err;
+        });
+
+        return goWasmInitPromise;
+      }
+
+      async function runGoPlayground(entryPath) {
+        await ensureGoWasmReady();
+        var filesMap = {};
+        FILES.forEach(function (f) { filesMap[f.path] = f.content; });
+        var reqJSON = JSON.stringify({
+          entryFile: entryPath,
+          modulePath: "",
+          baseUrl: runBaseUrl || "",
+          files: filesMap
+        });
+        var rawResp = await window.__wayfinderRunGo(reqJSON);
+        var resp = JSON.parse(rawResp || "{}");
+        if (resp.stdout) appendConsole("log", resp.stdout.replace(/\n$/, ""));
+        if (resp.stderr) appendConsole("warn", resp.stderr.replace(/\n$/, ""));
+        if (resp.error) appendConsole("error", resp.error);
+        appendConsole("meta", "Finished in " + (resp.durationMs || 0) + " ms");
+      }
+
+      async function runActivePlayground() {
+        if (!IS_RUNNABLE || isRunningPlayground) return;
+        var fp = state.selectedFile;
+        if (!fp || !isPlaygroundPath(fp) || !FILE_BY_PATH[fp]) return;
+
+        state.panelOpen = true;
+        state.panelTab = "console";
+        renderBottomPanel();
+        appendConsole("meta", "▶ Running " + fp + " (" + TARGET_LABEL + ")...");
+        setRunBusy(true);
+
+        try {
+          if (TARGET_ID === "ts") {
+            await runTypeScriptPlayground(fp);
+          } else if (TARGET_ID === "go") {
+            await runGoPlayground(fp);
+          }
+        } catch (err) {
+          appendConsole("error", err && err.message ? err.message : String(err));
+        } finally {
+          setRunBusy(false);
+        }
+      }
+
       function renderBottomPanel() {
         elTogglePanelBtn.classList.toggle("active", state.panelOpen);
         elPanelResizer.classList.toggle("hidden", !state.panelOpen);
@@ -4246,12 +4654,33 @@
         elBottomPanel.classList.toggle("maximized", state.panelMaximized);
         if (!state.panelOpen) return;
 
-        ["problems", "output", "stats"].forEach(function (t) {
+        ["console", "problems", "output", "stats"].forEach(function (t) {
           var btn = document.getElementById("pt" + t.charAt(0).toUpperCase() + t.slice(1));
           if (btn) btn.classList.toggle("active", state.panelTab === t);
         });
 
-        if (state.panelTab === "problems") {
+        if (state.panelTab === "console") {
+          elPanelBody.innerHTML =
+            '<div class="console-toolbar">' +
+              '<button class="tb-btn run-btn" id="consoleRunBtn">&#x25B6; Run</button>' +
+              '<button class="tb-btn" id="consoleClearBtn" title="Clear Console (Alt+Shift+C)">Clear</button>' +
+              '<span class="console-base-label">Base URL:</span>' +
+              '<input type="text" class="console-base-input" id="consoleBaseUrlInput" placeholder="http://localhost:3000" value="' + escapeHTML(runBaseUrl) + '" />' +
+            "</div>" +
+            '<div class="console-entries" id="consoleEntriesBox"></div>';
+          var runBtn = document.getElementById("consoleRunBtn");
+          var clearBtn = document.getElementById("consoleClearBtn");
+          var baseInput = document.getElementById("consoleBaseUrlInput");
+          if (runBtn) runBtn.addEventListener("click", runActivePlayground);
+          if (clearBtn) clearBtn.addEventListener("click", clearConsole);
+          if (baseInput) {
+            baseInput.addEventListener("input", function () {
+              runBaseUrl = baseInput.value.trim();
+              try { localStorage.setItem(BASE_URL_STORAGE_KEY, runBaseUrl); } catch (e) {}
+            });
+          }
+          renderConsoleEntriesOnly();
+        } else if (state.panelTab === "problems") {
           if (DIAGNOSTICS.length === 0) {
             elPanelBody.innerHTML = '<div class="tree-empty">No issues detected in generated Wayfinder output.</div>';
           } else {
@@ -4469,6 +4898,8 @@
         { title: "View: Show Problems Panel", sub: DIAGNOSTICS.length + " issues", run: function () { state.panelOpen = true; state.panelTab = "problems"; renderBottomPanel(); } },
         { title: "View: Show Output Panel", sub: "panel", run: function () { state.panelOpen = true; state.panelTab = "output"; renderBottomPanel(); } },
         { title: "View: Show Stats Panel", sub: "panel", run: function () { state.panelOpen = true; state.panelTab = "stats"; renderBottomPanel(); } },
+        { title: "Playground: Run Current File", sub: "Ctrl+Enter / F5", run: runActivePlayground },
+        { title: "Playground: Clear Console", sub: "Alt+Shift+C", run: clearConsole },
         { title: "Playground: New File", sub: "playground", run: function () { pgCreateFile("playground"); } },
         { title: "Playground: New Folder", sub: "playground", run: function () { pgCreateFolder("playground"); } },
         { title: "Playground: Reset to Starter", sub: "playground", run: pgResetToStarter },
@@ -4630,6 +5061,9 @@
         selectFile(fp, ln > 0 ? ln : null);
       });
 
+      if (elBtnRunPlayground) {
+        elBtnRunPlayground.addEventListener("click", function () { runActivePlayground(); });
+      }
       elBtnFind.addEventListener("click", function () {
         if (monacoState === "ready" && monacoEditor) {
           monacoEditor.focus();
@@ -5089,7 +5523,16 @@
       // Extra keyboard shortcuts: Ctrl+J (panel), Ctrl+\ (split), Alt+Left/Right (history)
       document.addEventListener("keydown", function (e) {
         var mod = e.metaKey || e.ctrlKey;
-        if (mod && !e.shiftKey && e.key.toLowerCase() === "j") {
+        if (IS_RUNNABLE && e.altKey && e.shiftKey && e.code === "KeyC") {
+          e.preventDefault();
+          clearConsole();
+        } else if (IS_RUNNABLE && e.key === "F5" && state.selectedFile && isPlaygroundPath(state.selectedFile)) {
+          e.preventDefault();
+          runActivePlayground();
+        } else if (mod && e.key === "Enter" && IS_RUNNABLE && state.selectedFile && isPlaygroundPath(state.selectedFile)) {
+          e.preventDefault();
+          runActivePlayground();
+        } else if (mod && !e.shiftKey && e.key.toLowerCase() === "j") {
           e.preventDefault();
           togglePanel();
         } else if (mod && !e.shiftKey && e.key === "\\") {

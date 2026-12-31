@@ -305,10 +305,20 @@ func TestMultiTargetExplorerRootIndexHTML(t *testing.T) {
 		if name == contracts.TargetDart {
 			assert.Empty(t, tr.DocsPath)
 			assert.NoFileExists(t, indexPath)
+			assert.NoDirExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime"))
 		} else {
 			assert.Equal(t, indexPath, tr.DocsPath)
 			assert.FileExists(t, indexPath)
 			assert.Contains(t, tr.GeneratedFiles, indexPath)
+			switch name {
+			case contracts.TargetTypeScript:
+				assert.FileExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime", "ts-offline.js"))
+			case contracts.TargetGo:
+				assert.FileExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime", "wasm_exec.js"))
+				assert.FileExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime", "yaegi.wasm.js"))
+			default:
+				assert.NoDirExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime"))
+			}
 		}
 	}
 
@@ -327,5 +337,6 @@ func TestMultiTargetExplorerRootIndexHTML(t *testing.T) {
 		tr := resOff.Targets[name]
 		assert.Empty(t, tr.DocsPath)
 		assert.NoFileExists(t, filepath.Join(tr.OutputPath, "index.html"))
+		assert.NoDirExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime"))
 	}
 }

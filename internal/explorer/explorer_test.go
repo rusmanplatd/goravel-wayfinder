@@ -162,7 +162,7 @@ func TestGenerateEmitsRootIndexHTMLAndMetadata(t *testing.T) {
 		{Method: "GET", Path: "/posts/{id}", Name: "posts.show", Handler: "goravel/app/http/controllers.(*PostController).Show-fm"},
 	}, "goravel", nil, nil)
 
-	docsPath, err := Generate(Input{
+	expRes, err := Generate(Input{
 		Target:         contracts.TargetGo,
 		OutputPath:     outDir,
 		ModulePrefix:   "goravel",
@@ -172,8 +172,10 @@ func TestGenerateEmitsRootIndexHTMLAndMetadata(t *testing.T) {
 		Routes:         routes,
 	})
 	require.NoError(t, err)
+	docsPath := expRes.DocsPath
 	assert.Equal(t, filepath.Join(outDir, "index.html"), docsPath)
 	assert.FileExists(t, docsPath)
+	assert.Len(t, expRes.RuntimeFiles, 2)
 
 	raw, err := os.ReadFile(docsPath)
 	require.NoError(t, err)
@@ -187,6 +189,12 @@ func TestGenerateEmitsRootIndexHTMLAndMetadata(t *testing.T) {
 	assert.Contains(t, html, "offlinePgEditor")
 	assert.Contains(t, html, "registerCompletionItemProvider")
 	assert.Contains(t, html, "readOnly: !isPg")
+	assert.Contains(t, html, "btnRunPlayground")
+	assert.Contains(t, html, "runTypeScriptPlayground")
+	assert.Contains(t, html, "runGoPlayground")
+	assert.Contains(t, html, "DecompressionStream")
+	assert.Contains(t, html, "./wayfinder-runtime/yaegi.wasm.js")
+	assert.Contains(t, html, "./wayfinder-runtime/ts-offline.js")
 	assert.NotContains(t, html, "__WAYFINDER_DATA__")
 
 	const startMarker = `<script id="wayfinder-data" type="application/json">`
@@ -215,12 +223,13 @@ func TestExplorerEscapesClosingScriptTag(t *testing.T) {
 	sampleFile := filepath.Join(outDir, "wayfinder", "index.ts")
 	require.NoError(t, target.WriteFileWithDirs(sampleFile, "export const html = '</script><!-- test -->'\n"))
 
-	docsPath, err := Generate(Input{
+	expRes, err := Generate(Input{
 		Target:         contracts.TargetTypeScript,
 		OutputPath:     outDir,
 		GeneratedFiles: []string{sampleFile},
 	})
 	require.NoError(t, err)
+	docsPath := expRes.DocsPath
 
 	raw, err := os.ReadFile(docsPath)
 	require.NoError(t, err)

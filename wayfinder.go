@@ -159,7 +159,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 		}
 
 		if targetCfg.WithDocs {
-			docsPath, docsErr := explorer.Generate(explorer.Input{
+			expRes, docsErr := explorer.Generate(explorer.Input{
 				Target:         targetCfg.Target,
 				OutputPath:     tr.OutputPath,
 				ModulePrefix:   sharedCtx.ModulePrefix,
@@ -177,8 +177,9 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 			if docsErr != nil {
 				return nil, docsErr
 			}
-			tr.DocsPath = docsPath
-			tr.GeneratedFiles = append(tr.GeneratedFiles, docsPath)
+			tr.DocsPath = expRes.DocsPath
+			tr.GeneratedFiles = append(tr.GeneratedFiles, expRes.DocsPath)
+			tr.GeneratedFiles = append(tr.GeneratedFiles, expRes.RuntimeFiles...)
 			sort.Strings(tr.GeneratedFiles)
 		} else {
 			if cleanErr := explorer.CleanStale(tr.OutputPath); cleanErr != nil {
