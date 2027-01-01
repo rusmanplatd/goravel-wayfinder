@@ -279,3 +279,79 @@ func TestCleanStaleOnlyRemovesWayfinderExplorer(t *testing.T) {
 	require.NoError(t, CleanStale(outDir))
 	assert.NoFileExists(t, customIndex, "stale wayfinder index.html must be removed")
 }
+
+func TestExplorerEmbedsPlaygroundExamplesAndReadme(t *testing.T) {
+	routes := ir.NormalizeRoutes([]contractshttp.Info{
+		{Method: "GET", Path: "/api/posts", Name: "posts.index", Handler: "goravel/app/http/controllers.(*PostController).Index-fm"},
+		{Method: "GET", Path: "/api/posts/{id}", Name: "posts.show", Handler: "goravel/app/http/controllers.(*PostController).Show-fm"},
+		{Method: "POST", Path: "/api/posts", Name: "posts.store", Handler: "goravel/app/http/controllers.(*PostController).Store-fm"},
+	}, "goravel", nil, nil)
+
+	targets := []struct {
+		name      string
+		ext       string
+		hasOfflEx bool
+	}{
+		{contracts.TargetTypeScript, ".ts", true},
+		{contracts.TargetDart, ".dart", false},
+		{contracts.TargetGo, ".go", true},
+		{contracts.TargetKotlin, ".kt", false},
+		{contracts.TargetKtor, ".kt", false},
+		{contracts.TargetSwift, ".swift", false},
+		{contracts.TargetAlamofire, ".swift", false},
+		{contracts.TargetJava, ".java", false},
+		{contracts.TargetSpring, ".java", false},
+	}
+
+	for _, tc := range targets {
+		t.Run(tc.name, func(t *testing.T) {
+			outDir := t.TempDir()
+			readmePath := filepath.Join(outDir, "README.md")
+			require.NoError(t, target.WriteFileWithDirs(readmePath, "# Generated README\n"))
+
+			expRes, err := Generate(Input{
+				Target:         tc.name,
+				OutputPath:     outDir,
+				ModulePrefix:   "goravel",
+				Options:        target.TargetOptions{Target: tc.name, WithForm: true, WithHttp: true},
+				GeneratedFiles: []string{readmePath},
+				Routes:         routes,
+			})
+			require.NoError(t, err)
+
+			raw, err := os.ReadFile(expRes.DocsPath)
+			require.NoError(t, err)
+			html := string(raw)
+
+			assert.Contains(t, html, "STARTER_EXAMPLES")
+			assert.Contains(t, html, "seedStarterPlaygroundState")
+			assert.Contains(t, html, "mergeMissingStarterExamples")
+
+			const startMarker = `<script id="wayfinder-data" type="application/json">`
+			startIdx := strings.Index(html, startMarker)
+			require.NotEqual(t, -1, startIdx)
+			rest := html[startIdx+len(startMarker):]
+			endIdx := strings.Index(rest, "</script>")
+			require.NotEqual(t, -1, endIdx)
+
+			jsonStr := strings.ReplaceAll(rest[:endIdx], `<\/`, "</")
+			var payload Data
+			require.NoError(t, json.Unmarshal([]byte(jsonStr), &payload))
+
+			require.Len(t, payload.Files, 1)
+			assert.Equal(t, "README.md", payload.Files[0].Path)
+
+			require.Len(t, payload.Meta.Examples, 5)
+			foundOffline := false
+			for _, ex := range payload.Meta.Examples {
+				assert.True(t, strings.HasPrefix(ex.Path, "playground/examples/"))
+				assert.True(t, strings.HasSuffix(ex.Path, tc.ext))
+				assert.NotEmpty(t, strings.TrimSpace(ex.Content))
+				if ex.OfflineSafe {
+					foundOffline = true
+				}
+			}
+			assert.Equal(t, tc.hasOfflEx, foundOffline)
+		})
+	}
+}

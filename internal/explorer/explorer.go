@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/examples"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 )
@@ -26,6 +27,7 @@ type Input struct {
 	Target         string
 	OutputPath     string
 	ModulePrefix   string
+	Options        target.TargetOptions
 	WithForm       bool
 	WithHttp       bool
 	SkipActions    bool
@@ -36,6 +38,7 @@ type Input struct {
 	SchemasCount   int
 	GeneratedFiles []string
 	Routes         []*ir.Route
+	ScannedPkgs    []*ir.ScannedPackage
 }
 
 // Data is the JSON payload embedded inside the generated index.html explorer.
@@ -51,21 +54,32 @@ type Result struct {
 	RuntimeFiles []string
 }
 
+// PlaygroundExample represents a pre-seeded example file under playground/examples/.
+type PlaygroundExample struct {
+	ID          string `json:"id"`
+	Path        string `json:"path"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Content     string `json:"content"`
+	OfflineSafe bool   `json:"offlineSafe,omitempty"`
+}
+
 // Meta carries target and build metadata for the explorer UI.
 type Meta struct {
-	Target           string   `json:"target"`
-	TargetLabel      string   `json:"targetLabel"`
-	DefaultLanguage  string   `json:"defaultLanguage"`
-	DefaultExtension string   `json:"defaultExtension"`
-	StarterContent   string   `json:"starterContent"`
-	Runnable         bool     `json:"runnable"`
-	RuntimeFiles     []string `json:"runtimeFiles,omitempty"`
-	GeneratedAt      string   `json:"generatedAt"`
-	OutputPath       string   `json:"outputPath"`
-	ModulePrefix     string   `json:"modulePrefix"`
-	WithForm         bool     `json:"withForm"`
-	WithHttp         bool     `json:"withHttp"`
-	Counts           Counts   `json:"counts"`
+	Target           string              `json:"target"`
+	TargetLabel      string              `json:"targetLabel"`
+	DefaultLanguage  string              `json:"defaultLanguage"`
+	DefaultExtension string              `json:"defaultExtension"`
+	StarterContent   string              `json:"starterContent"`
+	Examples         []PlaygroundExample `json:"examples,omitempty"`
+	Runnable         bool                `json:"runnable"`
+	RuntimeFiles     []string            `json:"runtimeFiles,omitempty"`
+	GeneratedAt      string              `json:"generatedAt"`
+	OutputPath       string              `json:"outputPath"`
+	ModulePrefix     string              `json:"modulePrefix"`
+	WithForm         bool                `json:"withForm"`
+	WithHttp         bool                `json:"withHttp"`
+	Counts           Counts              `json:"counts"`
 }
 
 // Counts summarizes generated artifact counts.
@@ -230,6 +244,49 @@ func Generate(in Input) (*Result, error) {
 		routes = append(routes, er)
 	}
 
+	exOpts := in.Options
+	if exOpts.Target == "" {
+		exOpts.Target = profile.Target
+	}
+	if in.WithForm {
+		exOpts.WithForm = true
+	}
+	if in.WithHttp {
+		exOpts.WithHttp = true
+	}
+	if in.SkipActions {
+		exOpts.SkipActions = true
+	}
+	if in.SkipRoutes {
+		exOpts.SkipRoutes = true
+	}
+
+	builtExamples := examples.BuildExamples(examples.Input{
+		Target:         profile.Target,
+		TargetLabel:    profile.Label,
+		OutputPath:     in.OutputPath,
+		ModulePrefix:   in.ModulePrefix,
+		Options:        exOpts,
+		Routes:         in.Routes,
+		ScannedPkgs:    in.ScannedPkgs,
+		GeneratedFiles: in.GeneratedFiles,
+		ActionsCount:   in.ActionsCount,
+		RoutesCount:    in.RoutesCount,
+		TypesCount:     in.TypesCount,
+		SchemasCount:   in.SchemasCount,
+	})
+	pgExamples := make([]PlaygroundExample, 0, len(builtExamples))
+	for _, ex := range builtExamples {
+		pgExamples = append(pgExamples, PlaygroundExample{
+			ID:          ex.ID,
+			Path:        ex.Path,
+			Title:       ex.Title,
+			Description: ex.Description,
+			Content:     ex.Code,
+			OfflineSafe: ex.RunnableOffline,
+		})
+	}
+
 	payload := Data{
 		Meta: Meta{
 			Target:           profile.Target,
@@ -237,6 +294,7 @@ func Generate(in Input) (*Result, error) {
 			DefaultLanguage:  profile.DefaultLanguage,
 			DefaultExtension: profile.DefaultExtension,
 			StarterContent:   profile.StarterContent,
+			Examples:         pgExamples,
 			Runnable:         profile.Runnable,
 			RuntimeFiles:     runtimeRelPaths,
 			GeneratedAt:      time.Now().UTC().Format(time.RFC3339),

@@ -10,6 +10,7 @@ import (
 	"github.com/goravel/framework/contracts/route"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/examples"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/explorer"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
@@ -162,11 +163,33 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 			return nil, genErr
 		}
 
+		// Always generate and overwrite <target-path>/README.md before Explorer runs.
+		readmePath := filepath.Join(tr.OutputPath, "README.md")
+		readmeContent := examples.RenderReadme(examples.Input{
+			Target:         targetCfg.Target,
+			OutputPath:     tr.OutputPath,
+			ModulePrefix:   sharedCtx.ModulePrefix,
+			Options:        targetCfg,
+			Routes:         sharedCtx.Routes,
+			ScannedPkgs:    sharedCtx.ScannedPkgs,
+			GeneratedFiles: tr.GeneratedFiles,
+			ActionsCount:   tr.ActionsCount,
+			RoutesCount:    tr.RoutesCount,
+			TypesCount:     tr.TypesCount,
+			SchemasCount:   tr.SchemasCount,
+		})
+		if writeErr := target.WriteFileWithDirs(readmePath, readmeContent); writeErr != nil {
+			return nil, writeErr
+		}
+		tr.GeneratedFiles = appendUniqueFile(tr.GeneratedFiles, readmePath)
+		sort.Strings(tr.GeneratedFiles)
+
 		if targetCfg.WithDocs {
 			expRes, docsErr := explorer.Generate(explorer.Input{
 				Target:         targetCfg.Target,
 				OutputPath:     tr.OutputPath,
 				ModulePrefix:   sharedCtx.ModulePrefix,
+				Options:        targetCfg,
 				WithForm:       targetCfg.WithForm,
 				WithHttp:       targetCfg.WithHttp,
 				SkipActions:    targetCfg.SkipActions,
@@ -177,6 +200,7 @@ func (w *Wayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.Gene
 				SchemasCount:   tr.SchemasCount,
 				GeneratedFiles: tr.GeneratedFiles,
 				Routes:         sharedCtx.Routes,
+				ScannedPkgs:    sharedCtx.ScannedPkgs,
 			})
 			if docsErr != nil {
 				return nil, docsErr
@@ -526,4 +550,14 @@ func applyTargetGenerateOptions(t *target.TargetOptions, ov contracts.TargetGene
 			t.Options[k] = v
 		}
 	}
+}
+
+func appendUniqueFile(files []string, path string) []string {
+	clean := filepath.Clean(path)
+	for _, existing := range files {
+		if filepath.Clean(existing) == clean {
+			return files
+		}
+	}
+	return append(files, path)
 }

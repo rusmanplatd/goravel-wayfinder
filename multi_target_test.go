@@ -342,3 +342,64 @@ func TestMultiTargetExplorerRootIndexHTML(t *testing.T) {
 		assert.NoDirExists(t, filepath.Join(tr.OutputPath, "wayfinder-runtime"))
 	}
 }
+
+func TestMultiTargetReadmeGenerationAndOverwrite(t *testing.T) {
+	allTargets := []string{
+		contracts.TargetTypeScript,
+		contracts.TargetDart,
+		contracts.TargetKotlin,
+		contracts.TargetKtor,
+		contracts.TargetGo,
+		contracts.TargetSwift,
+		contracts.TargetAlamofire,
+		contracts.TargetJava,
+		contracts.TargetSpring,
+		contracts.TargetPython,
+		contracts.TargetAiohttp,
+	}
+
+	tmpBase := t.TempDir()
+	targetOpts := make(map[string]contracts.TargetGenerateOptions, len(allTargets))
+	for _, name := range allTargets {
+		dir := filepath.Join(tmpBase, name)
+		targetOpts[name] = contracts.TargetGenerateOptions{Path: dir}
+		// Seed a pre-existing README.md to verify it is always overwritten.
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Old Custom README\n"), 0o644))
+	}
+
+	router := &stubRouter{
+		infos: []contractshttp.Info{
+			{Method: "GET", Path: "/api/posts", Name: "posts.index", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Index"},
+			{Method: "GET", Path: "/api/posts/{id}", Name: "posts.show", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Show"},
+			{Method: "POST", Path: "/api/posts", Name: "posts.store", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Store"},
+		},
+	}
+
+	withDocsFalse := false
+	wf := NewWayfinder(nil, router)
+	res, err := wf.Generate(contracts.GenerateOptions{
+		Targets:       allTargets,
+		ModulePrefix:  "github.com/acme/app",
+		WithDocs:      &withDocsFalse,
+		TargetOptions: targetOpts,
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Targets, len(allTargets))
+
+	for _, name := range allTargets {
+		tr := res.Targets[name]
+		require.NotNil(t, tr, "missing target %s", name)
+		readmePath := filepath.Join(tr.OutputPath, "README.md")
+		assert.FileExists(t, readmePath)
+		assert.Contains(t, tr.GeneratedFiles, readmePath)
+
+		raw, err := os.ReadFile(readmePath)
+		require.NoError(t, err)
+		content := string(raw)
+		assert.NotContains(t, content, "# Old Custom README")
+		assert.Contains(t, content, "## Usage Examples")
+		assert.Contains(t, content, "/api/posts")
+		assert.Contains(t, content, "wayfinder:generate --target="+name)
+	}
+}

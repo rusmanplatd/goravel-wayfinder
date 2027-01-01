@@ -43,8 +43,8 @@ func TestDartPackageScaffoldAndCleanup(t *testing.T) {
 	require.NoError(t, os.WriteFile(staleFile, []byte("// stale\n"), 0o644))
 
 	// Unrelated file outside managed directories should be preserved.
-	readmeFile := filepath.Join(outDir, "README.md")
-	require.NoError(t, os.WriteFile(readmeFile, []byte("# Custom\n"), 0o644))
+	notesFile := filepath.Join(outDir, "NOTES.md")
+	require.NoError(t, os.WriteFile(notesFile, []byte("# Custom\n"), 0o644))
 
 	res, err := New().Generate(&target.SharedContext{}, target.TargetOptions{
 		Target:             contracts.TargetDart,
@@ -58,7 +58,7 @@ func TestDartPackageScaffoldAndCleanup(t *testing.T) {
 	require.NotNil(t, res)
 
 	assert.NoFileExists(t, staleFile)
-	assert.FileExists(t, readmeFile)
+	assert.FileExists(t, notesFile)
 
 	pubspecPath := filepath.Join(outDir, "pubspec.yaml")
 	barrelPath := filepath.Join(outDir, "lib", "basegoravel_client.dart")

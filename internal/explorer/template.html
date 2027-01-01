@@ -2293,6 +2293,7 @@
       var DEFAULT_LANG = META.defaultLanguage || "typescript";
       var DEFAULT_EXT = META.defaultExtension || "ts";
       var STARTER_CONTENT = META.starterContent || "// Playground scratchpad (saved locally in your browser)\n";
+      var STARTER_EXAMPLES = Array.isArray(META.examples) ? META.examples : [];
       var IS_RUNNABLE = !!META.runnable;
       var BASE_URL_STORAGE_KEY = "wayfinder-explorer-baseurl::" + TARGET_ID;
       var consoleEntries = [];
@@ -2334,17 +2335,62 @@
         return Math.max(1, c);
       }
 
-      function loadPlaygroundState() {
+      function seedStarterPlaygroundState() {
         var starterFile = "playground/scratch." + DEFAULT_EXT;
+        var folders = ["playground"];
+        var files = {};
+        var now = Date.now();
+        files[starterFile] = { content: STARTER_CONTENT, updatedAt: now };
+        if (STARTER_EXAMPLES.length > 0) {
+          folders.push("playground/examples");
+          STARTER_EXAMPLES.forEach(function (ex) {
+            if (!ex || !ex.path) return;
+            var norm = normalizePlaygroundPath(ex.path, false);
+            if (!norm) return;
+            var parts = norm.split("/");
+            for (var i = 1; i < parts.length - 1; i++) {
+              var dir = parts.slice(0, i + 1).join("/");
+              if (folders.indexOf(dir) === -1) folders.push(dir);
+            }
+            files[norm] = { content: ex.content || "", updatedAt: now };
+          });
+        }
+        return { version: 1, folders: folders, files: files };
+      }
+
+      function mergeMissingStarterExamples(stateObj) {
+        if (!stateObj || STARTER_EXAMPLES.length === 0) return false;
+        var changed = false;
+        var now = Date.now();
+        if (stateObj.folders.indexOf("playground/examples") === -1) {
+          stateObj.folders.push("playground/examples");
+          changed = true;
+        }
+        STARTER_EXAMPLES.forEach(function (ex) {
+          if (!ex || !ex.path) return;
+          var norm = normalizePlaygroundPath(ex.path, false);
+          if (!norm) return;
+          var parts = norm.split("/");
+          for (var i = 1; i < parts.length - 1; i++) {
+            var dir = parts.slice(0, i + 1).join("/");
+            if (stateObj.folders.indexOf(dir) === -1) {
+              stateObj.folders.push(dir);
+              changed = true;
+            }
+          }
+          if (!Object.prototype.hasOwnProperty.call(stateObj.files, norm)) {
+            stateObj.files[norm] = { content: ex.content || "", updatedAt: now };
+            changed = true;
+          }
+        });
+        return changed;
+      }
+
+      function loadPlaygroundState() {
         try {
           var raw = localStorage.getItem(PG_STORAGE_KEY);
           if (raw === null) {
-            pgState = {
-              version: 1,
-              folders: ["playground"],
-              files: {}
-            };
-            pgState.files[starterFile] = { content: STARTER_CONTENT, updatedAt: Date.now() };
+            pgState = seedStarterPlaygroundState();
             savePlaygroundState(true);
             return;
           }
@@ -2354,10 +2400,12 @@
             if (folders.indexOf("playground") === -1) folders.unshift("playground");
             var files = (parsed.files && typeof parsed.files === "object") ? parsed.files : {};
             pgState = { version: 1, folders: folders, files: files };
+            if (mergeMissingStarterExamples(pgState)) {
+              savePlaygroundState(true);
+            }
           }
         } catch (e) {
-          pgState = { version: 1, folders: ["playground"], files: {} };
-          pgState.files[starterFile] = { content: STARTER_CONTENT, updatedAt: Date.now() };
+          pgState = seedStarterPlaygroundState();
         }
       }
 
@@ -2525,8 +2573,11 @@
       var monacoModels = {};
       var monacoDecorations = [];
 
-      // Open top-level directories by default (including playground).
+      // Open top-level directories by default (including playground and playground/examples).
       state.openDirs["playground"] = true;
+      if (STARTER_EXAMPLES.length > 0) {
+        state.openDirs["playground/examples"] = true;
+      }
       FILES.forEach(function (f) {
         var first = f.path.split("/")[0];
         if (first) state.openDirs[first] = true;
@@ -3184,7 +3235,7 @@
       }
 
       function pgResetToStarter() {
-        if (!window.confirm("Reset local playground to starter file?")) return;
+        if (!window.confirm("Reset local playground to starter & example files?")) return;
         Object.keys(pgState.files).forEach(function (fp) {
           disposeMonacoModel(fp);
           state.openTabs = state.openTabs.filter(function (t) { return t !== fp; });
@@ -3192,8 +3243,11 @@
           if (state.splitFile === fp) state.splitFile = null;
         });
         var starterFile = "playground/scratch." + DEFAULT_EXT;
-        pgState = { version: 1, folders: ["playground"], files: {} };
-        pgState.files[starterFile] = { content: STARTER_CONTENT, updatedAt: Date.now() };
+        pgState = seedStarterPlaygroundState();
+        state.openDirs["playground"] = true;
+        if (STARTER_EXAMPLES.length > 0) {
+          state.openDirs["playground/examples"] = true;
+        }
         syncFilesIndex();
         savePlaygroundState(false);
         selectFile(starterFile);
