@@ -114,16 +114,47 @@ func TestUUIDParamAndWayfinderURLHelpers(t *testing.T) {
 			Methods:     []string{"get"},
 			TemplateURL: "/api/activity-logs/batch/{uuid}",
 			Name:        "activity-logs.batch",
-			Parameters:  []ir.Parameter{{Name: "uuid"}},
+			Handler: &ir.ParsedHandler{
+				Controller:     "ActivityLogController",
+				Method:         "Batch",
+				OriginalMethod: "Batch",
+				PackagePath:    "app/http/controllers",
+			},
+			Parameters: []ir.Parameter{{Name: "uuid"}},
 		},
 	}
 
 	ctx := BuildSampleContext(Input{Target: "go", Routes: routes})
 	assert.Equal(t, "/api/activity-logs/batch/550e8400-e29b-41d4-a716-446655440000", ctx.Detail.SampleURL)
 
-	goExs := BuildExamples(Input{Target: "go", Routes: routes})
-	assert.Contains(t, goExs[2].Code, `wayfinder.BuildRouteURL("/api/activity-logs/batch/{uuid}", map[string]any{"uuid": "550e8400-e29b-41d4-a716-446655440000"}, nil)`)
+	// Without generated action files -> falls back to BuildRouteURL / build_route_url.
+	goFallback := BuildExamples(Input{Target: "go", Routes: routes})
+	assert.Contains(t, goFallback[2].Code, `wayfinder.BuildRouteURL("/api/activity-logs/batch/{uuid}", map[string]any{"uuid": "550e8400-e29b-41d4-a716-446655440000"}, nil)`)
 
-	pyExs := BuildExamples(Input{Target: "aiohttp", Routes: routes})
-	assert.Contains(t, pyExs[2].Code, `build_route_url("/api/activity-logs/batch/{uuid}", {"uuid": "550e8400-e29b-41d4-a716-446655440000"})`)
+	// With generated action files -> uses real generated controller action helpers.
+	goReal := BuildExamples(Input{
+		Target:         "go",
+		ModulePrefix:   "github.com/acme/app",
+		Routes:         routes,
+		GeneratedFiles: []string{"actions/app/http/controllers/activity_log_controller.go"},
+	})
+	assert.Contains(t, goReal[1].Code, `"github.com/acme/app/resources/wayfinder/go/actions/app/http/controllers"`)
+	assert.Contains(t, goReal[1].Code, `controllers.ActivityLogControllerBatchURL("550e8400-e29b-41d4-a716-446655440000", nil)`)
+	assert.Contains(t, goReal[2].Code, `controllers.ActivityLogControllerBatchRoute("550e8400-e29b-41d4-a716-446655440000", nil)`)
+
+	pyReal := BuildExamples(Input{
+		Target:         "aiohttp",
+		Routes:         routes,
+		GeneratedFiles: []string{"src/wayfinder_aiohttp_client/actions/app/http/controllers/activity_log_controller.py"},
+	})
+	assert.Contains(t, pyReal[1].Code, `from wayfinder_aiohttp_client.actions.app.http.controllers.activity_log_controller import batch_route, batch_url`)
+	assert.Contains(t, pyReal[2].Code, `batch_route("550e8400-e29b-41d4-a716-446655440000")`)
+
+	tsReal := BuildExamples(Input{
+		Target:         "ts",
+		Routes:         routes,
+		GeneratedFiles: []string{"actions/app/http/controllers/ActivityLogController.ts"},
+	})
+	assert.Contains(t, tsReal[2].Code, `import { batch } from '../../actions/app/http/controllers/ActivityLogController';`)
+	assert.Contains(t, tsReal[2].Code, `http.request(batch('550e8400-e29b-41d4-a716-446655440000'))`)
 }
