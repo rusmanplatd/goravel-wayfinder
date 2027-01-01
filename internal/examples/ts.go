@@ -103,7 +103,7 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	if deleteImport != "" && deleteImport != createImport && deleteImport != updateImport && in.Options.WithHttp {
 		httpCode.WriteString(fmt.Sprintf("import { %s } from '%s';\n", deleteFn, deleteImport))
 	}
-	httpCode.WriteString("\nconfigureHttpClient({ baseUrl: 'http://localhost:3000' });\n\n")
+	httpCode.WriteString("\nconst baseUrl = (globalThis as any).__WAYFINDER_BASE_URL__ || '';\nconfigureHttpClient({ baseUrl });\n\n")
 	httpCode.WriteString("async function run(): Promise<void> {\n")
 	httpCode.WriteString(fmt.Sprintf("  // 1. GET list: %s %s\n", sample.List.Method, sample.List.TemplateURL))
 	httpCode.WriteString(fmt.Sprintf("  const list = await http.request({ url: '%s' + queryParams({ query: { page: 1 } }), method: 'get' });\n", sample.List.SampleURL))
@@ -136,9 +136,10 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 
 	// 04_error_handling.ts
 	errCode := fmt.Sprintf(`// 04 - Error Handling: catching HttpError & 422 validation errors
+// Set Base URL in the Console toolbar to your running Goravel server.
 import { configureHttpClient, http, isHttpError } from '../../wayfinder/http';
 
-configureHttpClient({ baseUrl: 'http://localhost:3000' });
+configureHttpClient({ baseUrl: (globalThis as any).__WAYFINDER_BASE_URL__ || '' });
 
 async function submitWithValidation(): Promise<void> {
   try {
