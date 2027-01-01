@@ -107,3 +107,23 @@ func TestBuildSampleContextEmptyFallback(t *testing.T) {
 	assert.Equal(t, "/api/posts", ctx.List.TemplateURL)
 	assert.Equal(t, "/api/posts/1", ctx.Detail.SampleURL)
 }
+
+func TestUUIDParamAndWayfinderURLHelpers(t *testing.T) {
+	routes := []*ir.Route{
+		{
+			Methods:     []string{"get"},
+			TemplateURL: "/api/activity-logs/batch/{uuid}",
+			Name:        "activity-logs.batch",
+			Parameters:  []ir.Parameter{{Name: "uuid"}},
+		},
+	}
+
+	ctx := BuildSampleContext(Input{Target: "go", Routes: routes})
+	assert.Equal(t, "/api/activity-logs/batch/550e8400-e29b-41d4-a716-446655440000", ctx.Detail.SampleURL)
+
+	goExs := BuildExamples(Input{Target: "go", Routes: routes})
+	assert.Contains(t, goExs[2].Code, `wayfinder.BuildRouteURL("/api/activity-logs/batch/{uuid}", map[string]any{"uuid": "550e8400-e29b-41d4-a716-446655440000"}, nil)`)
+
+	pyExs := BuildExamples(Input{Target: "aiohttp", Routes: routes})
+	assert.Contains(t, pyExs[2].Code, `build_route_url("/api/activity-logs/batch/{uuid}", {"uuid": "550e8400-e29b-41d4-a716-446655440000"})`)
+}

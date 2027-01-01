@@ -7,6 +7,10 @@ import (
 	"strings"
 
 	"github.com/rusmanplatd/goravel-wayfinder/contracts"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/javashared"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/kotlinshared"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/pythonshared"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/swiftshared"
 )
 
 const maxReadmeRoutes = 50
@@ -214,7 +218,7 @@ func renderInstallSection(in Input, canon string) string {
 	case contracts.TargetTypeScript:
 		return fmt.Sprintf("Import generated modules directly via your bundler / TypeScript path alias (e.g. `@/` mapped to `%s`):\n\n```json\n{\n  \"compilerOptions\": {\n    \"paths\": {\n      \"@/*\": [\"./%s/*\"]\n    }\n  }\n}\n```", outPath, outPath)
 	case contracts.TargetGo:
-		modPath := in.Options.OptionString("module_path", "github.com/example/wayfinder-client")
+		modPath := deriveGoModulePath(in)
 		return fmt.Sprintf("Add a local `replace` directive in your Go consumer's `go.mod` (or publish `%s`):\n\n```go\nrequire %s v0.0.0\n\nreplace %s => ./%s\n```", modPath, modPath, modPath, outPath)
 	case contracts.TargetDart:
 		pkgName := in.Options.PackageName
@@ -223,30 +227,20 @@ func renderInstallSection(in Input, canon string) string {
 		}
 		return fmt.Sprintf("Add this generated package as a path dependency in your Flutter/Dart app's `pubspec.yaml`:\n\n```yaml\ndependencies:\n  %s:\n    path: ./%s\n```\n\nThen run `dart pub get` (or `flutter pub get`).", pkgName, outPath)
 	case contracts.TargetPython, contracts.TargetAiohttp:
-		pkgName := in.Options.PackageName
-		if pkgName == "" {
-			if canon == contracts.TargetAiohttp {
-				pkgName = "wayfinder_aiohttp_client"
-			} else {
-				pkgName = "wayfinder_client"
-			}
+		fallback := "wayfinder_client"
+		if canon == contracts.TargetAiohttp {
+			fallback = "wayfinder_aiohttp_client"
 		}
+		pkgName := pythonshared.DerivePackageName(in.Options, fallback)
 		return fmt.Sprintf("Install the generated Python package (`%s`) in editable mode or from its directory:\n\n```bash\npip install -e ./%s\n```", pkgName, outPath)
 	case contracts.TargetKotlin, contracts.TargetKtor:
-		pkg := in.Options.OptionString("kotlin_package", "com.example.wayfinder")
+		pkg := kotlinshared.DeriveKotlinPackage(in.Options, in.ModulePrefix)
 		return fmt.Sprintf("Include this Gradle library module in your `settings.gradle.kts` (package `%s`):\n\n```kotlin\nincludeBuild(\"./%s\")\n```", pkg, outPath)
 	case contracts.TargetSwift, contracts.TargetAlamofire:
-		pkgName := in.Options.PackageName
-		if pkgName == "" {
-			if canon == contracts.TargetAlamofire {
-				pkgName = "WayfinderAlamofireClient"
-			} else {
-				pkgName = "WayfinderClient"
-			}
-		}
+		pkgName := swiftshared.DerivePackageName(in.Options, in.OutputPath, in.ModulePrefix)
 		return fmt.Sprintf("Add the generated Swift Package (`%s`) in your `Package.swift`:\n\n```swift\ndependencies: [\n    .package(path: \"./%s\")\n]\n```", pkgName, outPath)
 	case contracts.TargetJava, contracts.TargetSpring:
-		pkg := in.Options.OptionString("java_package", "com.example.wayfinder")
+		pkg := javashared.DeriveJavaPackage(in.Options, in.ModulePrefix)
 		return fmt.Sprintf("Include this Gradle Java library in your `settings.gradle.kts` (package `%s`):\n\n```kotlin\nincludeBuild(\"./%s\")\n```", pkg, outPath)
 	default:
 		return fmt.Sprintf("Use the generated files located in `%s`.", outPath)

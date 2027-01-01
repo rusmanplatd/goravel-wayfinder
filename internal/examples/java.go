@@ -2,10 +2,12 @@ package examples
 
 import (
 	"fmt"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/javashared"
 )
 
 func buildJavaApacheExamples(in Input, sample SampleContext) []Example {
-	basePkg := in.Options.OptionString("java_package", "com.example.wayfinder")
+	basePkg := javashared.DeriveJavaPackage(in.Options, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure WayfinderClient (Apache HttpClient 5)
 package %s.examples;
@@ -159,7 +161,7 @@ public class CustomClientExample {
 }
 
 func buildJavaSpringExamples(in Input, sample SampleContext) []Example {
-	basePkg := in.Options.OptionString("java_package", "com.example.wayfinder")
+	basePkg := javashared.DeriveJavaPackage(in.Options, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure WayfinderClient (Spring 6.1+ RestClient)
 package %s.examples;

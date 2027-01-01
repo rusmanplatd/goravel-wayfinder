@@ -2,12 +2,54 @@ package examples
 
 import (
 	"fmt"
+	"strings"
 )
 
-func buildGoExamples(in Input, sample SampleContext) []Example {
-	modPath := in.Options.OptionString("module_path", "github.com/example/wayfinder-client")
+func deriveGoModulePath(in Input) string {
+	if explicit := in.Options.OptionString("module_path", ""); explicit != "" {
+		return strings.Trim(explicit, "/")
+	}
+	if in.Options.PackageName != "" {
+		return strings.Trim(in.Options.PackageName, "/")
+	}
+	if prefix := strings.Trim(strings.TrimSpace(in.ModulePrefix), "/"); prefix != "" {
+		return prefix + "/resources/wayfinder/go"
+	}
+	return "wayfinderclient"
+}
 
-	// 01_quickstart.go
+func goBuildRouteURLExpr(sr SampleRoute, queryExpr string) string {
+	paramExpr := "nil"
+	if len(sr.Params) > 0 {
+		parts := make([]string, 0, len(sr.Params))
+		for _, p := range sr.Params {
+			if p.IsNumeric {
+				parts = append(parts, fmt.Sprintf("%q: %s", p.Name, p.SampleValue))
+			} else {
+				parts = append(parts, fmt.Sprintf("%q: %q", p.Name, p.SampleValue))
+			}
+		}
+		paramExpr = "map[string]any{" + strings.Join(parts, ", ") + "}"
+	}
+	if queryExpr == "" {
+		queryExpr = "nil"
+	}
+	return fmt.Sprintf("wayfinder.BuildRouteURL(%q, %s, %s)", sr.TemplateURL, paramExpr, queryExpr)
+}
+
+func buildGoExamples(in Input, sample SampleContext) []Example {
+	modPath := deriveGoModulePath(in)
+
+	listURLExpr := goBuildRouteURLExpr(sample.List, `&wayfinder.QueryOptions{Query: map[string]any{"page": 1}}`)
+	listPagedURLExpr := goBuildRouteURLExpr(sample.List, `&wayfinder.QueryOptions{Query: map[string]any{"page": 2, "limit": 20}}`)
+	listSimpleURLExpr := goBuildRouteURLExpr(sample.List, "nil")
+	detailURLExpr := goBuildRouteURLExpr(sample.Detail, "nil")
+	createURLExpr := goBuildRouteURLExpr(sample.Create, "nil")
+	updateURLExpr := goBuildRouteURLExpr(sample.Update, "nil")
+	deleteURLExpr := goBuildRouteURLExpr(sample.Delete, "nil")
+	namedURLExpr := goBuildRouteURLExpr(sample.Named, "nil")
+
+	// 01_quickstart.go (offline-runnable in Go WASM / yaegi)
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: initialize the Go Wayfinder client
 package main
 
@@ -38,109 +80,122 @@ package main
 
 import (
 	"fmt"
-	"net/url"
+
+	"%s/wayfinder"
 )
 
-func buildURL(basePath string, query map[string]string) string {
-	if len(query) == 0 {
-		return basePath
-	}
-	vals := url.Values{}
-	for k, v := range query {
-		vals.Set(k, v)
-	}
-	return basePath + "?" + vals.Encode()
-}
-
 func main() {
+	wayfinder.SetURLDefaults(map[string]any{"locale": "en"})
+
 	// List endpoint: %s %s
-	fmt.Println("List URL:", buildURL("%s", map[string]string{"page": "2", "limit": "20"}))
+	listURL := %s
+	fmt.Println("List URL:", listURL)
 
 	// Detail endpoint: %s %s
-	fmt.Println("Detail URL:", buildURL("%s", nil))
+	detailRoute := wayfinder.RouteDefinition{URL: %s, Method: "GET"}
+	fmt.Println("Detail route:", detailRoute.Method, detailRoute.URL)
 
 	// Named route: %s
-	fmt.Println("Named route URL:", buildURL("%s", nil))
+	fmt.Println("Named route URL:", %s)
 }
-`, sample.List.Method, sample.List.TemplateURL, sample.List.SampleURL,
-		sample.Detail.Method, sample.Detail.TemplateURL, sample.Detail.SampleURL,
-		sample.Named.Name, sample.Named.SampleURL)
+`, modPath,
+		sample.List.Method, sample.List.TemplateURL, listPagedURLExpr,
+		sample.Detail.Method, sample.Detail.TemplateURL, detailURLExpr,
+		sample.Named.Name, namedURLExpr)
 
 	// 03_http_requests.go
 	httpCode := fmt.Sprintf(`// 03 - Reading & Mutating Data (GET, POST, PUT/PATCH, DELETE)
+// Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
 package main
 
 import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	"%s/wayfinder"
 )
 
 func main() {
 	ctx := context.Background()
-	client := wayfinder.NewClient("http://localhost:3000", nil)
+	baseURL := os.Getenv("WAYFINDER_BASE_URL")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
+	client := wayfinder.NewClient(baseURL, nil)
 
 	// 1. GET list: %s %s
-	list, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
+	listURL := %s
+	list, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: listURL, Method: "GET"}, nil, wayfinder.WithClient(client))
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("List:", list)
 
 	// 2. GET detail: %s %s
-	detail, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
+	detailURL := %s
+	detail, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: detailURL, Method: "GET"}, nil, wayfinder.WithClient(client))
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Detail:", detail)
 
 	// 3. %s create: %s
+	createURL := %s
 	payload := map[string]any{"title": "Hello Wayfinder"}
-	created, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, payload, wayfinder.WithClient(client))
+	created, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: createURL, Method: "%s"}, payload, wayfinder.WithClient(client))
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Created:", created)
 
 	// 4. %s update: %s
-	updated, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{"title": "Updated"}, wayfinder.WithClient(client))
+	updateURL := %s
+	updated, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: updateURL, Method: "%s"}, map[string]any{"title": "Updated"}, wayfinder.WithClient(client))
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Updated:", updated)
 
 	// 5. %s delete: %s
-	if _, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, nil, wayfinder.WithClient(client)); err != nil {
+	deleteURL := %s
+	if _, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: deleteURL, Method: "%s"}, nil, wayfinder.WithClient(client)); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Deleted successfully")
 }
 `, modPath,
-		sample.List.Method, sample.List.TemplateURL, sample.List.SampleURL,
-		sample.Detail.Method, sample.Detail.TemplateURL, sample.Detail.SampleURL,
-		sample.Create.Method, sample.Create.TemplateURL, sample.Create.SampleURL, sample.Create.Method,
-		sample.Update.Method, sample.Update.TemplateURL, sample.Update.SampleURL, sample.Update.Method,
-		sample.Delete.Method, sample.Delete.TemplateURL, sample.Delete.SampleURL, sample.Delete.Method)
+		sample.List.Method, sample.List.TemplateURL, listURLExpr,
+		sample.Detail.Method, sample.Detail.TemplateURL, detailURLExpr,
+		sample.Create.Method, sample.Create.TemplateURL, createURLExpr, sample.Create.Method,
+		sample.Update.Method, sample.Update.TemplateURL, updateURLExpr, sample.Update.Method,
+		sample.Delete.Method, sample.Delete.TemplateURL, deleteURLExpr, sample.Delete.Method)
 
 	// 04_error_handling.go
 	errCode := fmt.Sprintf(`// 04 - Error Handling: inspecting *wayfinder.HTTPError & 422 validation errors
+// Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"%s/wayfinder"
 )
 
 func main() {
 	ctx := context.Background()
-	client := wayfinder.NewClient("http://localhost:3000", nil)
+	baseURL := os.Getenv("WAYFINDER_BASE_URL")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
+	client := wayfinder.NewClient(baseURL, nil)
 
-	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{}, wayfinder.WithClient(client))
+	createURL := %s
+	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: createURL, Method: "%s"}, map[string]any{}, wayfinder.WithClient(client))
 	if err != nil {
 		var httpErr *wayfinder.HTTPError
 		if errors.As(err, &httpErr) {
@@ -153,7 +208,7 @@ func main() {
 		fmt.Println("Transport error:", err)
 	}
 }
-`, modPath, sample.Create.SampleURL, sample.Create.Method)
+`, modPath, createURLExpr, sample.Create.Method)
 
 	// 05_context_and_middleware.go
 	extraCode := fmt.Sprintf(`// 05 - Context Timeouts & Custom http.RoundTripper
@@ -163,6 +218,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"%s/wayfinder"
@@ -180,22 +236,27 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func main() {
+	baseURL := os.Getenv("WAYFINDER_BASE_URL")
+	if baseURL == "" {
+		baseURL = "http://localhost:3000"
+	}
 	httpClient := &http.Client{
 		Transport: &authTransport{base: http.DefaultTransport, token: "<dynamic-token>"},
 	}
-	client := wayfinder.NewClient("http://localhost:3000", httpClient)
+	client := wayfinder.NewClient(baseURL, httpClient)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
+	listURL := %s
+	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: listURL, Method: "GET"}, nil, wayfinder.WithClient(client))
 	fmt.Println("Completed with context timeout, err:", err)
 }
-`, modPath, sample.List.SampleURL)
+`, modPath, listSimpleURLExpr)
 
 	return []Example{
-		makeExample("quickstart", "01_quickstart.go", "Quickstart & Client Setup", "Create a `wayfinder.Client` with a base URL, custom `http.Client` timeout, and default headers.", "go", quickstart, false),
-		makeExample("routes-urls", "02_routes_and_urls.go", "Route & URL Helpers", "Construct endpoint URLs with query parameters (runs offline in Go WASM).", "go", routesCode, true),
+		makeExample("quickstart", "01_quickstart.go", "Quickstart & Client Setup", "Create a `wayfinder.Client` with a base URL, custom `http.Client` timeout, and default headers.", "go", quickstart, true),
+		makeExample("routes-urls", "02_routes_and_urls.go", "Route & URL Helpers", "Construct endpoint URLs with query parameters using `wayfinder.BuildRouteURL` (runs offline in Go WASM).", "go", routesCode, true),
 		makeExample("http-requests", "03_http_requests.go", "Reading & Mutating Data (GET / POST / PUT / DELETE)", "Execute `GET`, `POST`, `PUT`/`PATCH`, and `DELETE` requests using `wayfinder.Do`.", "go", httpCode, false),
 		makeExample("error-handling", "04_error_handling.go", "Error Handling & 422 Validation", "Use `errors.As` to inspect `*wayfinder.HTTPError` status codes and validation errors.", "go", errCode, false),
 		makeExample("context-middleware", "05_context_and_middleware.go", "Context Timeouts & Custom RoundTripper", "Propagate `context.WithTimeout` and inject dynamic auth headers via `http.RoundTripper`.", "go", extraCode, false),

@@ -2,10 +2,12 @@ package examples
 
 import (
 	"fmt"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/kotlinshared"
 )
 
 func buildKotlinRetrofitExamples(in Input, sample SampleContext) []Example {
-	basePkg := in.Options.OptionString("kotlin_package", "com.example.wayfinder")
+	basePkg := kotlinshared.DeriveKotlinPackage(in.Options, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure Retrofit & WayfinderClient
 package %s.examples
@@ -130,7 +132,7 @@ suspend fun fetchConcurrently() = coroutineScope {
 }
 
 func buildKotlinKtorExamples(in Input, sample SampleContext) []Example {
-	basePkg := in.Options.OptionString("kotlin_package", "com.example.wayfinder")
+	basePkg := kotlinshared.DeriveKotlinPackage(in.Options, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure Ktor WayfinderClient
 package %s.examples

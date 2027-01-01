@@ -294,12 +294,12 @@ func toSampleRoute(r *ir.Route, method string) SampleRoute {
 func sampleParamFor(p ir.Parameter) SampleParam {
 	lower := strings.ToLower(p.Name)
 	switch {
-	case lower == "id" || strings.HasSuffix(lower, "_id") || strings.HasSuffix(lower, "id"):
-		return SampleParam{Name: p.Name, SampleValue: "1", IsNumeric: true, Optional: p.Optional}
-	case strings.Contains(lower, "slug"):
-		return SampleParam{Name: p.Name, SampleValue: "hello-world", IsNumeric: false, Optional: p.Optional}
 	case strings.Contains(lower, "uuid"):
 		return SampleParam{Name: p.Name, SampleValue: "550e8400-e29b-41d4-a716-446655440000", IsNumeric: false, Optional: p.Optional}
+	case strings.Contains(lower, "slug"):
+		return SampleParam{Name: p.Name, SampleValue: "hello-world", IsNumeric: false, Optional: p.Optional}
+	case lower == "id" || strings.HasSuffix(lower, "_id") || strings.HasSuffix(lower, "id"):
+		return SampleParam{Name: p.Name, SampleValue: "1", IsNumeric: true, Optional: p.Optional}
 	default:
 		return SampleParam{Name: p.Name, SampleValue: "example", IsNumeric: false, Optional: p.Optional}
 	}

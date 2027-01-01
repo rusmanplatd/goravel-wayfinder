@@ -2,13 +2,12 @@ package examples
 
 import (
 	"fmt"
+
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/swiftshared"
 )
 
 func buildSwiftURLSessionExamples(in Input, sample SampleContext) []Example {
-	pkgName := in.Options.PackageName
-	if pkgName == "" {
-		pkgName = "WayfinderClient"
-	}
+	pkgName := swiftshared.DerivePackageName(in.Options, in.OutputPath, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure WayfinderClient (URLSession)
 import Foundation
@@ -118,10 +117,7 @@ func fetchConcurrently() async throws {
 }
 
 func buildSwiftAlamofireExamples(in Input, sample SampleContext) []Example {
-	pkgName := in.Options.PackageName
-	if pkgName == "" {
-		pkgName = "WayfinderAlamofireClient"
-	}
+	pkgName := swiftshared.DerivePackageName(in.Options, in.OutputPath, in.ModulePrefix)
 
 	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure WayfinderClient (Alamofire)
 import Alamofire
