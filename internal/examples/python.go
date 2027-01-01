@@ -243,8 +243,6 @@ print("Detail URL:", %s)
 	hDeleteRoute := addPyRouteImport(hImps, deleteRef, "delete_route")
 
 	httpCode := fmt.Sprintf(`# 03 - Reading & Mutating Data (GET, POST, PUT/PATCH, DELETE)
-# Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
-import os
 from %s.wayfinder import (
     HttpMethod,
     RouteDefinition,
@@ -253,9 +251,7 @@ from %s.wayfinder import (
     build_route_url,
 )
 %s
-BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "http://localhost:3000")
-
-with WayfinderClient(base_url=BASE_URL) as client:
+with WayfinderClient(base_url="http://localhost:3000") as client:
     # 1. GET list: %s %s
     items = client.request(%s)
     print("List:", items)
@@ -293,11 +289,9 @@ with WayfinderClient(base_url=BASE_URL) as client:
 	eCreateRoute := addPyRouteImport(eImps, createRef, "create_route")
 
 	errCode := fmt.Sprintf(`# 04 - Error Handling: catching WayfinderHttpError & 422 validation errors
-# Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
-import os
 from %s.wayfinder import HttpMethod, RouteDefinition, WayfinderClient, WayfinderHttpError, build_route_url
 %s
-client = WayfinderClient(base_url=os.environ.get("WAYFINDER_BASE_URL", ""))
+client = WayfinderClient(base_url="http://localhost:3000")
 
 try:
     client.request(%s, body={})
@@ -417,8 +411,6 @@ await main()
 	hDeleteRoute := addPyRouteImport(hImps, deleteRef, "delete_route")
 
 	httpCode := fmt.Sprintf(`# 03 - Reading & Mutating Data (async GET, POST, PUT/PATCH, DELETE)
-# Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
-import os
 from %s.wayfinder import (
     HttpMethod,
     RouteDefinition,
@@ -427,10 +419,8 @@ from %s.wayfinder import (
     build_route_url,
 )
 %s
-BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "http://localhost:3000")
-
 async def main() -> None:
-    async with WayfinderClient(base_url=BASE_URL) as client:
+    async with WayfinderClient(base_url="http://localhost:3000") as client:
         # 1. GET list: %s %s
         items = await client.request(%s)
         print("List:", items)
@@ -470,12 +460,10 @@ await main()
 	eCreateRoute := addPyRouteImport(eImps, createRef, "create_route")
 
 	errCode := fmt.Sprintf(`# 04 - Error Handling: catching WayfinderHttpError & 422 validation errors
-# Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
-import os
 from %s.wayfinder import HttpMethod, RouteDefinition, WayfinderClient, WayfinderHttpError, build_route_url
 %s
 async def main() -> None:
-    async with WayfinderClient(base_url=os.environ.get("WAYFINDER_BASE_URL", "")) as client:
+    async with WayfinderClient(base_url="http://localhost:3000") as client:
         try:
             await client.request(%s, body={})
         except WayfinderHttpError as exc:
@@ -492,13 +480,11 @@ await main()
 	xDetailRoute := addPyRouteImport(xImps, detailRef, "detail_route")
 
 	extraCode := fmt.Sprintf(`# 05 - Concurrent Requests with asyncio.gather
-# Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
 import asyncio
-import os
 from %s.wayfinder import HttpMethod, RouteDefinition, WayfinderClient, build_route_url
 %s
 async def main() -> None:
-    async with WayfinderClient(base_url=os.environ.get("WAYFINDER_BASE_URL", ""), timeout=10.0) as client:
+    async with WayfinderClient(base_url="http://localhost:3000", timeout=10.0) as client:
         list_task = client.request(%s)
         detail_task = client.request(%s)
         list_res, detail_res = await asyncio.gather(list_task, detail_task)

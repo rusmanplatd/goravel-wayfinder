@@ -253,37 +253,32 @@ func main() {
 	hDeleteAlias := httpImps.add(deleteRef)
 
 	httpCode := fmt.Sprintf(`// 03 - Reading & Mutating Data (GET, POST, PUT/PATCH, DELETE)
-// Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
-	"os"
 
 	"%s/wayfinder"
 %s)
 
 func main() {
 	ctx := context.Background()
-	baseURL := os.Getenv("WAYFINDER_BASE_URL")
-	if baseURL == "" {
-		baseURL = "http://localhost:3000"
-	}
-	client := wayfinder.NewClient(baseURL, nil)
+	client := wayfinder.NewClient("http://localhost:3000", nil)
 
 	// 1. GET list: %s %s
 	list, err := wayfinder.Do[any](ctx, %s, nil, wayfinder.WithClient(client))
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println("List error:", err)
+		return
 	}
 	fmt.Println("List:", list)
 
 	// 2. GET detail: %s %s
 	detail, err := wayfinder.Do[any](ctx, %s, nil, wayfinder.WithClient(client))
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println("Detail error:", err)
+		return
 	}
 	fmt.Println("Detail:", detail)
 
@@ -291,20 +286,23 @@ func main() {
 	payload := map[string]any{"title": "Hello Wayfinder"}
 	created, err := wayfinder.Do[any](ctx, %s, payload, wayfinder.WithClient(client))
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println("Create error:", err)
+		return
 	}
 	fmt.Println("Created:", created)
 
 	// 4. %s update: %s
 	updated, err := wayfinder.Do[any](ctx, %s, map[string]any{"title": "Updated"}, wayfinder.WithClient(client))
 	if err != nil {
-		log.Fatal(err)
+		fmt.Println("Update error:", err)
+		return
 	}
 	fmt.Println("Updated:", updated)
 
 	// 5. %s delete: %s
 	if _, err := wayfinder.Do[any](ctx, %s, nil, wayfinder.WithClient(client)); err != nil {
-		log.Fatal(err)
+		fmt.Println("Delete error:", err)
+		return
 	}
 	fmt.Println("Deleted successfully")
 }
@@ -325,25 +323,19 @@ func main() {
 	eCreateAlias := errImps.add(createRef)
 
 	errCode := fmt.Sprintf(`// 04 - Error Handling: inspecting *wayfinder.HTTPError & 422 validation errors
-// Set Base URL in the Console toolbar (or WAYFINDER_BASE_URL env var) to your running Goravel server.
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"%s/wayfinder"
 %s)
 
 func main() {
 	ctx := context.Background()
-	baseURL := os.Getenv("WAYFINDER_BASE_URL")
-	if baseURL == "" {
-		baseURL = "http://localhost:3000"
-	}
-	client := wayfinder.NewClient(baseURL, nil)
+	client := wayfinder.NewClient("http://localhost:3000", nil)
 
 	_, err := wayfinder.Do[any](ctx, %s, map[string]any{}, wayfinder.WithClient(client))
 	if err != nil {
@@ -371,7 +363,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	"%s/wayfinder"
@@ -389,14 +380,10 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func main() {
-	baseURL := os.Getenv("WAYFINDER_BASE_URL")
-	if baseURL == "" {
-		baseURL = "http://localhost:3000"
-	}
 	httpClient := &http.Client{
 		Transport: &authTransport{base: http.DefaultTransport, token: "<dynamic-token>"},
 	}
-	client := wayfinder.NewClient(baseURL, httpClient)
+	client := wayfinder.NewClient("http://localhost:3000", httpClient)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

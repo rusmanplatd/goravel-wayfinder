@@ -4644,7 +4644,25 @@
 
           var go = new window.Go();
           var inst = await WebAssembly.instantiate(wasmBytes, go.importObject);
-          go.run(inst.instance);
+          go.run(inst.instance).then(function () {
+            window.__wayfinderGoReady = false;
+            window.__wayfinderRunGo = null;
+            goWasmInitPromise = null;
+            if (typeof window.__wayfinderGoOnExit === "function") {
+              var cb = window.__wayfinderGoOnExit;
+              window.__wayfinderGoOnExit = null;
+              cb(new Error("Go program exited (avoid os.Exit or log.Fatal in browser WASM)."));
+            }
+          }).catch(function (err) {
+            window.__wayfinderGoReady = false;
+            window.__wayfinderRunGo = null;
+            goWasmInitPromise = null;
+            if (typeof window.__wayfinderGoOnExit === "function") {
+              var cb = window.__wayfinderGoOnExit;
+              window.__wayfinderGoOnExit = null;
+              cb(err || new Error("Go WASM runtime exited unexpectedly."));
+            }
+          });
 
           for (var wait = 0; wait < 100; wait++) {
             if (window.__wayfinderGoReady && typeof window.__wayfinderRunGo === "function") return;
@@ -4669,7 +4687,16 @@
           baseUrl: runBaseUrl || "",
           files: filesMap
         });
-        var rawResp = await window.__wayfinderRunGo(reqJSON);
+        var rawResp = await new Promise(function (resolve, reject) {
+          window.__wayfinderGoOnExit = reject;
+          Promise.resolve(window.__wayfinderRunGo(reqJSON)).then(function (res) {
+            window.__wayfinderGoOnExit = null;
+            resolve(res);
+          }, function (err) {
+            window.__wayfinderGoOnExit = null;
+            reject(err);
+          });
+        });
         var resp = JSON.parse(rawResp || "{}");
         if (resp.stdout) appendConsole("log", resp.stdout.replace(/\n$/, ""));
         if (resp.stderr) appendConsole("warn", resp.stderr.replace(/\n$/, ""));
@@ -4761,21 +4788,12 @@
             '<div class="console-toolbar">' +
               '<button class="tb-btn run-btn" id="consoleRunBtn">&#x25B6; Run</button>' +
               '<button class="tb-btn" id="consoleClearBtn" title="Clear Console (Alt+Shift+C)">Clear</button>' +
-              '<span class="console-base-label">Base URL:</span>' +
-              '<input type="text" class="console-base-input" id="consoleBaseUrlInput" placeholder="http://localhost:3000" value="' + escapeHTML(runBaseUrl) + '" />' +
             "</div>" +
             '<div class="console-entries" id="consoleEntriesBox"></div>';
           var runBtn = document.getElementById("consoleRunBtn");
           var clearBtn = document.getElementById("consoleClearBtn");
-          var baseInput = document.getElementById("consoleBaseUrlInput");
           if (runBtn) runBtn.addEventListener("click", runActivePlayground);
           if (clearBtn) clearBtn.addEventListener("click", clearConsole);
-          if (baseInput) {
-            baseInput.addEventListener("input", function () {
-              runBaseUrl = baseInput.value.trim();
-              try { localStorage.setItem(BASE_URL_STORAGE_KEY, runBaseUrl); } catch (e) {}
-            });
-          }
           renderConsoleEntriesOnly();
         } else if (state.panelTab === "problems") {
           if (DIAGNOSTICS.length === 0) {

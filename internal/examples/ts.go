@@ -82,7 +82,6 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	// 03_http_requests.ts
 	var httpCode strings.Builder
 	httpCode.WriteString("// 03 - Reading & Mutating Data (GET, POST, PUT/PATCH, DELETE)\n")
-	httpCode.WriteString("// Set Base URL in the Console toolbar (or configureHttpClient) to your running Goravel server.\n")
 	httpImports := newTSImportBuilder()
 	httpListLocal := httpImports.add(listImport, listFn, "listAction")
 	httpDetailLocal := httpImports.add(detailImport, detailFn, "detailAction")
@@ -94,7 +93,7 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	}
 	httpCode.WriteString("import { configureHttpClient, http } from '../../wayfinder/http';\n")
 	httpCode.WriteString(httpImports.render())
-	httpCode.WriteString("\nconst baseUrl = (globalThis as any).__WAYFINDER_BASE_URL__ || '';\nconfigureHttpClient({ baseUrl });\n\n")
+	httpCode.WriteString("\nconfigureHttpClient({ baseUrl: 'http://localhost:3000' });\n\n")
 	httpCode.WriteString("async function run(): Promise<void> {\n")
 	httpCode.WriteString(fmt.Sprintf("  // 1. GET list: %s %s\n", sample.List.Method, sample.List.TemplateURL))
 	if httpListLocal != "" && in.Options.WithHttp {
@@ -150,12 +149,11 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	// 04_error_handling.ts
 	var errCode strings.Builder
 	errCode.WriteString("// 04 - Error Handling: catching HttpError & 422 validation errors\n")
-	errCode.WriteString("// Set Base URL in the Console toolbar to your running Goravel server.\n")
 	errCode.WriteString("import { configureHttpClient, http, isHttpError } from '../../wayfinder/http';\n")
 	if createImport != "" {
 		errCode.WriteString(fmt.Sprintf("import { %s } from '%s';\n", createFn, createImport))
 	}
-	errCode.WriteString("\nconfigureHttpClient({ baseUrl: (globalThis as any).__WAYFINDER_BASE_URL__ || '' });\n\n")
+	errCode.WriteString("\nconfigureHttpClient({ baseUrl: 'http://localhost:3000' });\n\n")
 	errCode.WriteString("async function submitWithValidation(): Promise<void> {\n")
 	errCode.WriteString("  try {\n")
 	if createImport != "" {
