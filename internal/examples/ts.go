@@ -23,11 +23,12 @@ func buildTypeScriptExamples(in Input, sample SampleContext) []Example {
 	namedArgs := tsSampleCallArgs(sample.Named)
 
 	// 01_quickstart.ts
-	quickstart := fmt.Sprintf(`// 01 - Quickstart: configure the Wayfinder HTTP client
-// In your app, import from '@/wayfinder/http' (or '../../wayfinder/http' in playground/examples/).
-import { configureHttp, setUrlDefaults } from '../../wayfinder/http';
+	quickstart := `// 01 - Quickstart: configure the Wayfinder HTTP client
+// In your app, import from '@/wayfinder' (or '../../wayfinder' in playground/examples/).
+import { setUrlDefaults } from '../../wayfinder';
+import { configureHttpClient } from '../../wayfinder/http';
 
-configureHttp({
+configureHttpClient({
   baseUrl: 'http://localhost:3000',
   headers: {
     Accept: 'application/json',
@@ -40,7 +41,7 @@ configureHttp({
 setUrlDefaults({ locale: 'en' });
 
 console.log('Wayfinder TypeScript HTTP client configured!');
-`)
+`
 
 	// 02_routes_and_urls.ts (offline-runnable)
 	var routesCode strings.Builder
@@ -90,8 +91,9 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	// 03_http_requests.ts
 	var httpCode strings.Builder
 	httpCode.WriteString("// 03 - Reading & Mutating Data (GET, POST, PUT/PATCH, DELETE)\n")
-	httpCode.WriteString("// Point Base URL (toolbar or configureHttp) to your running Goravel server.\n")
-	httpCode.WriteString("import { configureHttp, http } from '../../wayfinder/http';\n")
+	httpCode.WriteString("// Point Base URL (toolbar or configureHttpClient) to your running Goravel server.\n")
+	httpCode.WriteString("import { queryParams } from '../../wayfinder';\n")
+	httpCode.WriteString("import { configureHttpClient, http } from '../../wayfinder/http';\n")
 	if createImport != "" && in.Options.WithHttp {
 		httpCode.WriteString(fmt.Sprintf("import { %s } from '%s';\n", createFn, createImport))
 	}
@@ -101,51 +103,51 @@ console.log('Wayfinder TypeScript HTTP client configured!');
 	if deleteImport != "" && deleteImport != createImport && deleteImport != updateImport && in.Options.WithHttp {
 		httpCode.WriteString(fmt.Sprintf("import { %s } from '%s';\n", deleteFn, deleteImport))
 	}
-	httpCode.WriteString("\nconfigureHttp({ baseUrl: 'http://localhost:3000' });\n\n")
+	httpCode.WriteString("\nconfigureHttpClient({ baseUrl: 'http://localhost:3000' });\n\n")
 	httpCode.WriteString("async function run(): Promise<void> {\n")
 	httpCode.WriteString(fmt.Sprintf("  // 1. GET list: %s %s\n", sample.List.Method, sample.List.TemplateURL))
-	httpCode.WriteString(fmt.Sprintf("  const list = await http.get('%s', { query: { page: 1 } });\n", sample.List.SampleURL))
+	httpCode.WriteString(fmt.Sprintf("  const list = await http.request({ url: '%s' + queryParams({ query: { page: 1 } }), method: 'get' });\n", sample.List.SampleURL))
 	httpCode.WriteString("  console.log('List response:', list);\n\n")
 	httpCode.WriteString(fmt.Sprintf("  // 2. GET detail: %s %s\n", sample.Detail.Method, sample.Detail.TemplateURL))
-	httpCode.WriteString(fmt.Sprintf("  const item = await http.get('%s');\n", sample.Detail.SampleURL))
+	httpCode.WriteString(fmt.Sprintf("  const item = await http.request({ url: '%s', method: 'get' });\n", sample.Detail.SampleURL))
 	httpCode.WriteString("  console.log('Detail response:', item);\n\n")
 	httpCode.WriteString(fmt.Sprintf("  // 3. %s create: %s\n", sample.Create.Method, sample.Create.TemplateURL))
 	if createImport != "" && in.Options.WithHttp {
 		httpCode.WriteString(fmt.Sprintf("  const created = await %s.fetch({ body: { title: 'Hello Wayfinder' } as any });\n", createFn))
 	} else {
-		httpCode.WriteString(fmt.Sprintf("  const created = await http.post('%s', { title: 'Hello Wayfinder' });\n", sample.Create.SampleURL))
+		httpCode.WriteString(fmt.Sprintf("  const created = await http.request({ url: '%s', method: '%s' }, { body: { title: 'Hello Wayfinder' } });\n", sample.Create.SampleURL, lowerMethod(sample.Create.Method)))
 	}
 	httpCode.WriteString("  console.log('Created:', created);\n\n")
 	httpCode.WriteString(fmt.Sprintf("  // 4. %s update: %s\n", sample.Update.Method, sample.Update.TemplateURL))
 	if updateImport != "" && in.Options.WithHttp && updateArgs != "" {
 		httpCode.WriteString(fmt.Sprintf("  const updated = await %s.fetch(%s, { body: { title: 'Updated Title' } as any });\n", updateFn, updateArgs))
 	} else {
-		httpCode.WriteString(fmt.Sprintf("  const updated = await http.put('%s', { title: 'Updated Title' });\n", sample.Update.SampleURL))
+		httpCode.WriteString(fmt.Sprintf("  const updated = await http.request({ url: '%s', method: '%s' }, { body: { title: 'Updated Title' } });\n", sample.Update.SampleURL, lowerMethod(sample.Update.Method)))
 	}
 	httpCode.WriteString("  console.log('Updated:', updated);\n\n")
 	httpCode.WriteString(fmt.Sprintf("  // 5. %s delete: %s\n", sample.Delete.Method, sample.Delete.TemplateURL))
 	if deleteImport != "" && in.Options.WithHttp && deleteArgs != "" {
 		httpCode.WriteString(fmt.Sprintf("  await %s.fetch(%s);\n", deleteFn, deleteArgs))
 	} else {
-		httpCode.WriteString(fmt.Sprintf("  await http.delete('%s');\n", sample.Delete.SampleURL))
+		httpCode.WriteString(fmt.Sprintf("  await http.request({ url: '%s', method: '%s' });\n", sample.Delete.SampleURL, lowerMethod(sample.Delete.Method)))
 	}
 	httpCode.WriteString("  console.log('Deleted successfully');\n")
 	httpCode.WriteString("}\n\nrun().catch(console.error);\n")
 
 	// 04_error_handling.ts
 	errCode := fmt.Sprintf(`// 04 - Error Handling: catching HttpError & 422 validation errors
-import { HttpError, configureHttp, http } from '../../wayfinder/http';
+import { configureHttpClient, http, isHttpError } from '../../wayfinder/http';
 
-configureHttp({ baseUrl: 'http://localhost:3000' });
+configureHttpClient({ baseUrl: 'http://localhost:3000' });
 
 async function submitWithValidation(): Promise<void> {
   try {
-    await http.post('%s', {});
+    await http.request({ url: '%s', method: '%s' }, { body: {} });
   } catch (err) {
-    if (err instanceof HttpError) {
+    if (isHttpError(err)) {
       console.error('HTTP Status:', err.status, err.statusText);
-      if (err.status === 422 && err.errors) {
-        console.error('Validation errors:', err.errors);
+      if (err.isValidationError && err.validationErrors) {
+        console.error('Validation errors:', err.validationErrors);
       } else {
         console.error('Error payload:', err.data);
       }
@@ -156,7 +158,7 @@ async function submitWithValidation(): Promise<void> {
 }
 
 submitWithValidation().catch(console.error);
-`, sample.Create.SampleURL)
+`, sample.Create.SampleURL, lowerMethod(sample.Create.Method))
 
 	// 05_forms_and_schemas.ts
 	var extraCode strings.Builder

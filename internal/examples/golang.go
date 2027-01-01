@@ -2,7 +2,6 @@ package examples
 
 import (
 	"fmt"
-	"strings"
 )
 
 func buildGoExamples(in Input, sample SampleContext) []Example {
@@ -23,10 +22,11 @@ import (
 func main() {
 	client := wayfinder.NewClient(
 		"http://localhost:3000",
-		wayfinder.WithHTTPClient(&http.Client{Timeout: 15 * time.Second}),
-		wayfinder.WithHeader("Authorization", "Bearer <your-token>"),
-		wayfinder.WithHeader("Accept", "application/json"),
+		&http.Client{Timeout: 15 * time.Second},
 	)
+	client.DefaultHeaders.Set("Authorization", "Bearer <your-token>")
+	client.DefaultHeaders.Set("Accept", "application/json")
+	wayfinder.Configure(client)
 
 	fmt.Println("Wayfinder Go client ready for:", client.BaseURL)
 }
@@ -80,39 +80,39 @@ import (
 
 func main() {
 	ctx := context.Background()
-	client := wayfinder.NewClient("http://localhost:3000")
+	client := wayfinder.NewClient("http://localhost:3000", nil)
 
 	// 1. GET list: %s %s
-	var list any
-	if err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, &list); err != nil {
+	list, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("List:", list)
 
 	// 2. GET detail: %s %s
-	var detail any
-	if err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, &detail); err != nil {
+	detail, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Detail:", detail)
 
 	// 3. %s create: %s
 	payload := map[string]any{"title": "Hello Wayfinder"}
-	var created any
-	if err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, payload, &created); err != nil {
+	created, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, payload, wayfinder.WithClient(client))
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Created:", created)
 
 	// 4. %s update: %s
-	var updated any
-	if err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{"title": "Updated"}, &updated); err != nil {
+	updated, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{"title": "Updated"}, wayfinder.WithClient(client))
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Updated:", updated)
 
 	// 5. %s delete: %s
-	if err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, nil, nil); err != nil {
+	if _, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, nil, wayfinder.WithClient(client)); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("Deleted successfully")
@@ -138,9 +138,9 @@ import (
 
 func main() {
 	ctx := context.Background()
-	client := wayfinder.NewClient("http://localhost:3000")
+	client := wayfinder.NewClient("http://localhost:3000", nil)
 
-	err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{}, nil)
+	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "%s"}, map[string]any{}, wayfinder.WithClient(client))
 	if err != nil {
 		var httpErr *wayfinder.HTTPError
 		if errors.As(err, &httpErr) {
@@ -183,13 +183,12 @@ func main() {
 	httpClient := &http.Client{
 		Transport: &authTransport{base: http.DefaultTransport, token: "<dynamic-token>"},
 	}
-	client := wayfinder.NewClient("http://localhost:3000", wayfinder.WithHTTPClient(httpClient))
+	client := wayfinder.NewClient("http://localhost:3000", httpClient)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var result any
-	err := client.Do(ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, &result)
+	_, err := wayfinder.Do[any](ctx, wayfinder.RouteDefinition{URL: "%s", Method: "GET"}, nil, wayfinder.WithClient(client))
 	fmt.Println("Completed with context timeout, err:", err)
 }
 `, modPath, sample.List.SampleURL)
@@ -197,16 +196,8 @@ func main() {
 	return []Example{
 		makeExample("quickstart", "01_quickstart.go", "Quickstart & Client Setup", "Create a `wayfinder.Client` with a base URL, custom `http.Client` timeout, and default headers.", "go", quickstart, false),
 		makeExample("routes-urls", "02_routes_and_urls.go", "Route & URL Helpers", "Construct endpoint URLs with query parameters (runs offline in Go WASM).", "go", routesCode, true),
-		makeExample("http-requests", "03_http_requests.go", "Reading & Mutating Data (GET / POST / PUT / DELETE)", "Execute `GET`, `POST`, `PUT`/`PATCH`, and `DELETE` requests using `wayfinder.Client`.", "go", httpCode, false),
+		makeExample("http-requests", "03_http_requests.go", "Reading & Mutating Data (GET / POST / PUT / DELETE)", "Execute `GET`, `POST`, `PUT`/`PATCH`, and `DELETE` requests using `wayfinder.Do`.", "go", httpCode, false),
 		makeExample("error-handling", "04_error_handling.go", "Error Handling & 422 Validation", "Use `errors.As` to inspect `*wayfinder.HTTPError` status codes and validation errors.", "go", errCode, false),
 		makeExample("context-middleware", "05_context_and_middleware.go", "Context Timeouts & Custom RoundTripper", "Propagate `context.WithTimeout` and inject dynamic auth headers via `http.RoundTripper`.", "go", extraCode, false),
 	}
-}
-
-func sanitizeGoIdent(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "Index"
-	}
-	return s
 }
