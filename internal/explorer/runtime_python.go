@@ -260,7 +260,11 @@ const pythonBridgeJS = `(function (global) {
     fetchPatched = true;
     var origFetch = global.fetch.bind(global);
     global.fetch = function (input, init) {
-      var url = typeof input === "string" ? input : (input && input.url ? input.url : "");
+      var url = typeof input === "string"
+        ? input
+        : (input && typeof input.url === "string"
+          ? input.url
+          : (input && typeof input.href === "string" ? input.href : String(input || "")));
       if (url && url.indexOf(OFFLINE_ORIGIN) === 0 && assetMap) {
         var rel = url.slice(OFFLINE_ORIGIN.length).split("?")[0];
         var bytes = assetMap.get(rel);
@@ -277,6 +281,13 @@ const pythonBridgeJS = `(function (global) {
   }
 
   function loadScriptText(jsText) {
+    if (typeof document !== "undefined" && document.head) {
+      var s = document.createElement("script");
+      s.textContent = jsText;
+      document.head.appendChild(s);
+      s.remove();
+      return;
+    }
     var fn = new Function(jsText);
     fn.call(global);
   }
@@ -299,6 +310,14 @@ const pythonBridgeJS = `(function (global) {
       });
 
       installFetchInterceptor();
+
+      if (typeof global._createPyodideModule !== "function") {
+        var pyodideAsmBytes = assetMap.get("pyodide.asm.js");
+        if (!pyodideAsmBytes) {
+          throw new Error("pyodide.asm.js missing from offline bundle");
+        }
+        loadScriptText(new TextDecoder().decode(pyodideAsmBytes));
+      }
 
       if (typeof global.loadPyodide !== "function") {
         var pyodideJsBytes = assetMap.get("pyodide.js");
