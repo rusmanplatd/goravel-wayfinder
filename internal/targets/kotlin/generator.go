@@ -137,6 +137,7 @@ func renderBuildGradle(opts target.TargetOptions, kotlinPkg string) string {
 	return fmt.Sprintf(`plugins {
     kotlin("jvm") version %q
     kotlin("plugin.serialization") version %q
+    `+"`maven-publish`"+`
 }
 
 group = %q
@@ -157,7 +158,8 @@ dependencies {
 kotlin {
     jvmToolchain(17)
 }
-`, kotlinVer, kotlinVer, kotlinPkg, version, retrofitVer, retrofitVer, okhttpVer, serializationVer, coroutinesVer)
+`, kotlinVer, kotlinVer, kotlinPkg, version, retrofitVer, retrofitVer, okhttpVer, serializationVer, coroutinesVer) +
+		target.RenderGradlePublishExtras(opts, "wayfinder-kotlin-client", "Auto-generated Goravel Wayfinder Kotlin/Retrofit client.")
 }
 
 func renderWayfinderClientKt(basePkg string) string {

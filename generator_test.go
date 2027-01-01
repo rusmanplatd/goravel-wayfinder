@@ -460,3 +460,90 @@ const wf = require('./wayfinder/index.js');
 	httpRunOut, err := httpRunCmd.CombinedOutput()
 	require.NoError(t, err, "node http client runtime assertions failed:\n%s", string(httpRunOut))
 }
+
+func TestTypeScriptPackageScaffoldingDefaultAndCustom(t *testing.T) {
+	router := &stubRouter{
+		infos: []contractshttp.Info{
+			{Method: "GET", Path: "/api/posts", Name: "posts.index", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Index"},
+		},
+	}
+
+	// 1. Default TypeScript generation always emits package.json, tsconfig.json, index.ts
+	defaultDir := t.TempDir()
+	wf := NewWayfinder(nil, router)
+	res, err := wf.Generate(contracts.GenerateOptions{
+		Path:         defaultDir,
+		ModulePrefix: "github.com/acme/app",
+	})
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(defaultDir, "package.json"))
+	assert.FileExists(t, filepath.Join(defaultDir, "tsconfig.json"))
+	assert.FileExists(t, filepath.Join(defaultDir, "index.ts"))
+	assert.FileExists(t, filepath.Join(defaultDir, "wayfinder", "index.ts"))
+	assert.FileExists(t, filepath.Join(defaultDir, "actions", "index.ts"))
+	assert.FileExists(t, filepath.Join(defaultDir, "routes", "index.ts"))
+	assert.Contains(t, res.GeneratedFiles, filepath.Join(defaultDir, "package.json"))
+
+	rawPkg, err := os.ReadFile(filepath.Join(defaultDir, "package.json"))
+	require.NoError(t, err)
+	pkgStr := string(rawPkg)
+	assert.Contains(t, pkgStr, `"name": "wayfinder-client"`)
+	assert.Contains(t, pkgStr, `"version": "0.1.0"`)
+	assert.Contains(t, pkgStr, `"type": "module"`)
+	assert.Contains(t, pkgStr, `"main": "./dist/index.js"`)
+	assert.Contains(t, pkgStr, `"types": "./dist/index.d.ts"`)
+	assert.Contains(t, pkgStr, `"dist"`)
+	assert.Contains(t, pkgStr, `"index.html"`)
+	assert.Contains(t, pkgStr, `"wayfinder-runtime"`)
+	assert.Contains(t, pkgStr, `"README.md"`)
+	assert.Contains(t, pkgStr, `"zod"`)
+
+	rawIndex, err := os.ReadFile(filepath.Join(defaultDir, "index.ts"))
+	require.NoError(t, err)
+	assert.Contains(t, string(rawIndex), "export * from './wayfinder'")
+	assert.Contains(t, string(rawIndex), "export * as actions from './actions'")
+	assert.Contains(t, string(rawIndex), "export * as routes from './routes'")
+
+	rawTSConfig, err := os.ReadFile(filepath.Join(defaultDir, "tsconfig.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(rawTSConfig), `"outDir": "./dist"`)
+	assert.Contains(t, string(rawTSConfig), `"declaration": true`)
+
+	// 2. Custom metadata, publishConfig, and skip_schemas=true
+	customDir := t.TempDir()
+	skipSchemas := true
+	_, err = wf.Generate(contracts.GenerateOptions{
+		ModulePrefix:   "github.com/acme/app",
+		PackageLicense: "MIT",
+		Targets:        []string{contracts.TargetTypeScript},
+		TargetOptions: map[string]contracts.TargetGenerateOptions{
+			contracts.TargetTypeScript: {
+				Path:               customDir,
+				SkipSchemas:        &skipSchemas,
+				PackageName:        "@acme/api-client",
+				PackageVersion:     "1.2.0",
+				PackageDescription: "Custom TS client",
+				PackageAuthor:      "Acme Dev",
+				PackageRepository:  "https://github.com/acme/api-client",
+				PackageHomepage:    "https://docs.acme.dev",
+				Publish: contracts.PublishConfig{
+					Registry: "https://npm.pkg.github.com",
+					Access:   "restricted",
+					Tag:      "next",
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	customPkgBytes, err := os.ReadFile(filepath.Join(customDir, "package.json"))
+	require.NoError(t, err)
+	customPkg := string(customPkgBytes)
+	assert.Contains(t, customPkg, `"name": "@acme/api-client"`)
+	assert.Contains(t, customPkg, `"version": "1.2.0"`)
+	assert.Contains(t, customPkg, `"license": "MIT"`)
+	assert.Contains(t, customPkg, `"registry": "https://npm.pkg.github.com"`)
+	assert.Contains(t, customPkg, `"access": "restricted"`)
+	assert.Contains(t, customPkg, `"tag": "next"`)
+	assert.NotContains(t, customPkg, `"zod"`)
+}

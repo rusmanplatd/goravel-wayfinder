@@ -309,6 +309,67 @@ export default defineConfig({
 });
 ```
 
+## Publishing Generated Packages to Registries
+
+Every Wayfinder target emits a publish-ready package manifest (`package.json` + `tsconfig.json` + `index.ts` for TypeScript, `pubspec.yaml` for Dart, `pyproject.toml` + `MANIFEST.in` for Python/aiohttp, `build.gradle.kts` with `maven-publish` for Kotlin/Ktor/Java/Spring, `go.mod` for Go, and `Package.swift` for Swift/Alamofire). All published packages bundle `README.md`, `index.html`, and `wayfinder-runtime/` (WASM/offline explorer assets) when present.
+
+Configure shared metadata and per-target `publish` settings in `config/wayfinder.go` (credentials are always referenced by environment variable name, never raw secrets):
+
+```go
+"package_version":    "1.0.0",
+"package_license":    "MIT",
+"package_repository": "https://github.com/acme/api-clients",
+"targets": map[string]any{
+    "ts": map[string]any{
+        "path":         "resources/wayfinder/ts",
+        "package_name": "@acme/api-client",
+        "publish": map[string]any{
+            "registry":  "https://npm.pkg.github.com", // or Verdaccio / npmjs
+            "access":    "restricted",
+            "token_env": "NPM_TOKEN",
+        },
+    },
+    "python": map[string]any{
+        "path":         "resources/wayfinder/python",
+        "package_name": "acme_api_client",
+        "publish": map[string]any{
+            "registry":  "https://pypi.internal.acme.dev/simple/",
+            "token_env": "PYPI_TOKEN",
+        },
+    },
+    "kotlin": map[string]any{
+        "path":           "resources/wayfinder/kotlin",
+        "kotlin_package": "com.acme.wayfinder",
+        "publish": map[string]any{
+            "registry":     "https://maven.pkg.github.com/acme/api-clients",
+            "username_env": "GITHUB_ACTOR",
+            "password_env": "GITHUB_TOKEN",
+        },
+    },
+    "go": map[string]any{
+        "path":        "resources/wayfinder/go",
+        "module_path": "github.com/acme/api-client-go",
+        "publish": map[string]any{
+            "repository": "git@github.com:acme/api-client-go.git",
+            "branch":     "main",
+        },
+    },
+},
+```
+
+Run `artisan wayfinder:publish` to validate, build, dry-run, or publish one or more targets:
+
+```bash
+# Dry-run build & verification without uploading
+go run . artisan wayfinder:publish --target=ts,python,kotlin,go --dry-run
+
+# Regenerate with a new version and publish to a custom registry
+go run . artisan wayfinder:publish --target=ts --generate --version=1.2.0 --tag=latest
+
+# Stamp a new version into existing generated manifests and publish
+go run . artisan wayfinder:publish --target=python,dart --version=1.2.1
+```
+
 ## License
 
 MIT

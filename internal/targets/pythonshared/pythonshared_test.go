@@ -55,7 +55,8 @@ func TestRenderPyprojectAndSharedRuntime(t *testing.T) {
 		`"pydantic>=2.8,<3.0"`,
 		`"requests>=2.32,<3.0"`,
 		`where = ["src"]`,
-		`"*" = ["py.typed"]`,
+		`readme = "README.md"`,
+		`"*" = ["py.typed", "_wayfinder_docs/*", "_wayfinder_docs/**/*"]`,
 	} {
 		if !strings.Contains(toml, want) {
 			t.Fatalf("pyproject.toml missing %q:\n%s", want, toml)

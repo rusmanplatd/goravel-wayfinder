@@ -141,6 +141,7 @@ func renderKtorBuildGradle(opts target.TargetOptions, kotlinPkg string) string {
 	return fmt.Sprintf(`plugins {
     kotlin("jvm") version %q
     kotlin("plugin.serialization") version %q
+    `+"`maven-publish`"+`
 }
 
 group = %q
@@ -162,7 +163,8 @@ dependencies {
 kotlin {
     jvmToolchain(17)
 }
-`, kotlinVer, kotlinVer, kotlinPkg, version, ktorVer, ktorVer, ktorVer, ktorVer, serializationVer, coroutinesVer)
+`, kotlinVer, kotlinVer, kotlinPkg, version, ktorVer, ktorVer, ktorVer, ktorVer, serializationVer, coroutinesVer) +
+		target.RenderGradlePublishExtras(opts, "wayfinder-ktor-client", "Auto-generated Goravel Wayfinder Kotlin/Ktor client.")
 }
 
 func renderKtorClientKt(basePkg string) string {

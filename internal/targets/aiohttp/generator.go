@@ -67,6 +67,12 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 	}
 	generatedFiles = append(generatedFiles, pyprojectPath)
 
+	manifestInPath := filepath.Join(outputPath, "MANIFEST.in")
+	if err := target.WriteFileWithDirs(manifestInPath, pythonshared.RenderManifestIn()); err != nil {
+		return nil, err
+	}
+	generatedFiles = append(generatedFiles, manifestInPath)
+
 	pyTypedPath := filepath.Join(pkgRoot, "py.typed")
 	if err := target.WriteFileWithDirs(pyTypedPath, ""); err != nil {
 		return nil, err

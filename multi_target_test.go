@@ -403,3 +403,170 @@ func TestMultiTargetReadmeGenerationAndOverwrite(t *testing.T) {
 		assert.Contains(t, content, "wayfinder:generate --target="+name)
 	}
 }
+
+func TestResolveOptionsPackageMetadataAndPublishInheritance(t *testing.T) {
+	cfg := &stubConfig{values: map[string]any{
+		"wayfinder.package_version":    "2.0.0",
+		"wayfinder.package_license":    "MIT",
+		"wayfinder.package_author":     "Acme Dev",
+		"wayfinder.package_repository": "https://github.com/acme/clients",
+		"wayfinder.package_homepage":   "https://docs.acme.dev",
+		"wayfinder.publish": map[string]any{
+			"access": "restricted",
+		},
+		"wayfinder.targets": map[string]any{
+			"ts": map[string]any{
+				"path":         "out/ts",
+				"package_name": "@acme/client",
+				"publish": map[string]any{
+					"registry":  "https://npm.pkg.github.com",
+					"token_env": "NPM_TOKEN",
+				},
+			},
+			"dart": map[string]any{
+				"path":            "out/dart",
+				"package_version": "2.1.0",
+				"publish": map[string]any{
+					"registry":  "https://pub.internal.acme.dev",
+					"token_env": "PUB_TOKEN",
+				},
+			},
+		},
+	}}
+
+	wf := NewWayfinder(cfg, &stubRouter{})
+	resolved, err := wf.resolveOptions()
+	require.NoError(t, err)
+	require.Len(t, resolved.Targets, 2)
+
+	byTarget := make(map[string]int, len(resolved.Targets))
+	for i, tgt := range resolved.Targets {
+		byTarget[tgt.Target] = i
+	}
+
+	tsOpt := resolved.Targets[byTarget[contracts.TargetTypeScript]]
+	assert.Equal(t, "@acme/client", tsOpt.PackageName)
+	assert.Equal(t, "2.0.0", tsOpt.PackageVersion)
+	assert.Equal(t, "MIT", tsOpt.PackageLicense)
+	assert.Equal(t, "Acme Dev", tsOpt.PackageAuthor)
+	assert.Equal(t, "https://github.com/acme/clients", tsOpt.PackageRepository)
+	assert.Equal(t, "https://docs.acme.dev", tsOpt.PackageHomepage)
+	assert.Equal(t, "restricted", tsOpt.Publish.Access)
+	assert.Equal(t, "https://npm.pkg.github.com", tsOpt.Publish.Registry)
+	assert.Equal(t, "NPM_TOKEN", tsOpt.Publish.TokenEnv)
+
+	dartOpt := resolved.Targets[byTarget[contracts.TargetDart]]
+	assert.Equal(t, "2.1.0", dartOpt.PackageVersion)
+	assert.Equal(t, "MIT", dartOpt.PackageLicense)
+	assert.Equal(t, "https://pub.internal.acme.dev", dartOpt.Publish.Registry)
+	assert.Equal(t, "PUB_TOKEN", dartOpt.Publish.TokenEnv)
+}
+
+func TestAllTargetPublishReadyManifestsAndExplorerAssets(t *testing.T) {
+	allTargets := []string{
+		contracts.TargetTypeScript,
+		contracts.TargetDart,
+		contracts.TargetKotlin,
+		contracts.TargetKtor,
+		contracts.TargetGo,
+		contracts.TargetSwift,
+		contracts.TargetAlamofire,
+		contracts.TargetJava,
+		contracts.TargetSpring,
+		contracts.TargetPython,
+		contracts.TargetAiohttp,
+	}
+
+	tmpBase := t.TempDir()
+	targetOpts := make(map[string]contracts.TargetGenerateOptions, len(allTargets))
+	for _, name := range allTargets {
+		opts := contracts.TargetGenerateOptions{
+			Path: filepath.Join(tmpBase, name),
+		}
+		switch name {
+		case contracts.TargetDart:
+			opts.Publish = contracts.PublishConfig{Registry: "https://pub.internal.acme.dev"}
+		case contracts.TargetKotlin, contracts.TargetKtor, contracts.TargetJava, contracts.TargetSpring:
+			opts.Publish = contracts.PublishConfig{
+				Registry:    "https://maven.pkg.github.com/acme/wayfinder",
+				UsernameEnv: "GITHUB_ACTOR",
+				PasswordEnv: "GITHUB_TOKEN",
+			}
+		}
+		targetOpts[name] = opts
+	}
+
+	router := &stubRouter{
+		infos: []contractshttp.Info{
+			{Method: "GET", Path: "/api/posts", Name: "posts.index", Handler: "github.com/acme/app/app/http/controllers.(*PostController).Index"},
+		},
+	}
+
+	withDocsFalse := false
+	wf := NewWayfinder(nil, router)
+	res, err := wf.Generate(contracts.GenerateOptions{
+		Targets:           allTargets,
+		ModulePrefix:      "github.com/acme/app",
+		PackageVersion:    "1.5.0",
+		PackageLicense:    "MIT",
+		PackageAuthor:     "Acme Dev",
+		PackageRepository: "https://github.com/acme/clients",
+		PackageHomepage:   "https://docs.acme.dev",
+		WithDocs:          &withDocsFalse,
+		TargetOptions:     targetOpts,
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Targets, len(allTargets))
+
+	// Dart pubspec.yaml
+	dartPubspec, err := os.ReadFile(filepath.Join(tmpBase, contracts.TargetDart, "pubspec.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(dartPubspec), "version: 1.5.0")
+	assert.Contains(t, string(dartPubspec), "publish_to: https://pub.internal.acme.dev")
+	assert.Contains(t, string(dartPubspec), "repository: https://github.com/acme/clients")
+	assert.Contains(t, string(dartPubspec), "homepage: https://docs.acme.dev")
+
+	// Python & aiohttp pyproject.toml + MANIFEST.in
+	for _, pyTarget := range []string{contracts.TargetPython, contracts.TargetAiohttp} {
+		dir := filepath.Join(tmpBase, pyTarget)
+		pyproject, err := os.ReadFile(filepath.Join(dir, "pyproject.toml"))
+		require.NoError(t, err)
+		assert.Contains(t, string(pyproject), `version = "1.5.0"`)
+		assert.Contains(t, string(pyproject), `readme = "README.md"`)
+		assert.Contains(t, string(pyproject), `license = { text = "MIT" }`)
+		assert.Contains(t, string(pyproject), `authors = [{ name = "Acme Dev" }]`)
+		assert.Contains(t, string(pyproject), `Homepage = "https://docs.acme.dev"`)
+		assert.Contains(t, string(pyproject), `Repository = "https://github.com/acme/clients"`)
+		assert.Contains(t, string(pyproject), `"_wayfinder_docs/*"`)
+
+		manifestIn, err := os.ReadFile(filepath.Join(dir, "MANIFEST.in"))
+		require.NoError(t, err)
+		assert.Contains(t, string(manifestIn), "include README.md")
+		assert.Contains(t, string(manifestIn), "include index.html")
+		assert.Contains(t, string(manifestIn), "recursive-include wayfinder-runtime *")
+		assert.Contains(t, res.Targets[pyTarget].GeneratedFiles, filepath.Join(dir, "MANIFEST.in"))
+	}
+
+	// JVM targets build.gradle.kts (maven-publish + META-INF/wayfinder)
+	for _, jvmTarget := range []string{contracts.TargetKotlin, contracts.TargetKtor, contracts.TargetJava, contracts.TargetSpring} {
+		gradleBytes, err := os.ReadFile(filepath.Join(tmpBase, jvmTarget, "build.gradle.kts"))
+		require.NoError(t, err)
+		gradle := string(gradleBytes)
+		assert.Contains(t, gradle, "`maven-publish`")
+		assert.Contains(t, gradle, `version = "1.5.0"`)
+		assert.Contains(t, gradle, `include("README.md", "index.html", "wayfinder-runtime/**")`)
+		assert.Contains(t, gradle, `into("META-INF/wayfinder")`)
+		assert.Contains(t, gradle, `https://maven.pkg.github.com/acme/wayfinder`)
+		assert.Contains(t, gradle, `System.getenv("GITHUB_ACTOR")`)
+		assert.Contains(t, gradle, `System.getenv("GITHUB_TOKEN")`)
+		assert.Contains(t, gradle, `name.set("MIT")`)
+	}
+
+	// Go & Swift root manifests + README.md coexistence
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetGo, "go.mod"))
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetGo, "README.md"))
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetSwift, "Package.swift"))
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetSwift, "README.md"))
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetAlamofire, "Package.swift"))
+	assert.FileExists(t, filepath.Join(tmpBase, contracts.TargetAlamofire, "README.md"))
+}

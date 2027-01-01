@@ -23,7 +23,7 @@ type SharedContext struct {
 	PkgsByImport   map[string]*ir.ScannedPackage
 }
 
-// TargetOptions holds resolved generation options for a single target run.
+// TargetOptions holds resolved generation and publishing options for a single target run.
 type TargetOptions struct {
 	Target             string
 	Path               string
@@ -37,6 +37,11 @@ type TargetOptions struct {
 	PackageName        string
 	PackageVersion     string
 	PackageDescription string
+	PackageLicense     string
+	PackageAuthor      string
+	PackageRepository  string
+	PackageHomepage    string
+	Publish            contracts.PublishConfig
 	Options            map[string]any
 }
 

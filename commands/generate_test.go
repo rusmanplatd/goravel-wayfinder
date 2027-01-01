@@ -11,9 +11,12 @@ import (
 )
 
 type mockWayfinder struct {
-	gotOpts contracts.GenerateOptions
-	result  *contracts.GenerateResult
-	err     error
+	gotOpts        contracts.GenerateOptions
+	result         *contracts.GenerateResult
+	err            error
+	gotPublishOpts contracts.PublishOptions
+	publishResult  *contracts.PublishResult
+	publishErr     error
 }
 
 func (m *mockWayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.GenerateResult, error) {
@@ -21,6 +24,13 @@ func (m *mockWayfinder) Generate(opts ...contracts.GenerateOptions) (*contracts.
 		m.gotOpts = opts[0]
 	}
 	return m.result, m.err
+}
+
+func (m *mockWayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.PublishResult, error) {
+	if len(opts) > 0 {
+		m.gotPublishOpts = opts[0]
+	}
+	return m.publishResult, m.publishErr
 }
 
 type mockConsoleContext struct {

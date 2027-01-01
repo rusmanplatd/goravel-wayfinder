@@ -1,6 +1,7 @@
 package wayfinder
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/internal/examples"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/explorer"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/publisher"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/aiohttp"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/alamofire"
@@ -32,6 +34,7 @@ type Wayfinder struct {
 	router     route.Route
 	generators []target.Generator
 	byName     map[string]target.Generator
+	runner     publisher.Runner
 }
 
 func NewWayfinder(cfg config.Config, router route.Route) *Wayfinder {
@@ -39,6 +42,7 @@ func NewWayfinder(cfg config.Config, router route.Route) *Wayfinder {
 		config: cfg,
 		router: router,
 		byName: make(map[string]target.Generator),
+		runner: publisher.OSRunner{},
 	}
 	w.registerGenerator(typescript.New())
 	w.registerGenerator(dart.New())
@@ -263,6 +267,14 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) (resolvedO
 		base.WithForm = w.config.GetBool("wayfinder.with_form", false)
 		base.WithHttp = w.config.GetBool("wayfinder.with_http", false)
 		base.WithDocs = w.config.GetBool("wayfinder.with_docs", false)
+		base.PackageVersion = strings.TrimSpace(w.config.GetString("wayfinder.package_version", ""))
+		base.PackageLicense = strings.TrimSpace(w.config.GetString("wayfinder.package_license", ""))
+		base.PackageAuthor = strings.TrimSpace(w.config.GetString("wayfinder.package_author", ""))
+		base.PackageRepository = strings.TrimSpace(w.config.GetString("wayfinder.package_repository", ""))
+		base.PackageHomepage = strings.TrimSpace(w.config.GetString("wayfinder.package_homepage", ""))
+		if rawPublish, ok := w.config.Get("wayfinder.publish").(map[string]any); ok {
+			applyPublishConfigMap(&base.Publish, rawPublish)
+		}
 		shared.ModulePrefix = w.config.GetString("wayfinder.module_prefix", "")
 		if prefixes, ok := w.config.Get("wayfinder.ignore_prefixes").([]string); ok {
 			shared.IgnorePrefixes = prefixes
@@ -332,6 +344,21 @@ func (w *Wayfinder) resolveOptions(opts ...contracts.GenerateOptions) (resolvedO
 		}
 		if len(opt.TypePaths) > 0 {
 			shared.TypePaths = opt.TypePaths
+		}
+		if opt.PackageVersion != "" {
+			base.PackageVersion = opt.PackageVersion
+		}
+		if opt.PackageLicense != "" {
+			base.PackageLicense = opt.PackageLicense
+		}
+		if opt.PackageAuthor != "" {
+			base.PackageAuthor = opt.PackageAuthor
+		}
+		if opt.PackageRepository != "" {
+			base.PackageRepository = opt.PackageRepository
+		}
+		if opt.PackageHomepage != "" {
+			base.PackageHomepage = opt.PackageHomepage
 		}
 		if len(opt.Targets) > 0 {
 			requestedTargets = opt.Targets
@@ -502,9 +529,126 @@ func applyTargetConfigMap(t *target.TargetOptions, m map[string]any) {
 			if v, ok := rawVal.(string); ok && v != "" {
 				t.PackageDescription = v
 			}
+		case "package_license":
+			if v, ok := rawVal.(string); ok && v != "" {
+				t.PackageLicense = v
+			}
+		case "package_author":
+			if v, ok := rawVal.(string); ok && v != "" {
+				t.PackageAuthor = v
+			}
+		case "package_repository":
+			if v, ok := rawVal.(string); ok && v != "" {
+				t.PackageRepository = v
+			}
+		case "package_homepage":
+			if v, ok := rawVal.(string); ok && v != "" {
+				t.PackageHomepage = v
+			}
+		case "publish":
+			if pm, ok := rawVal.(map[string]any); ok {
+				applyPublishConfigMap(&t.Publish, pm)
+			}
 		default:
 			t.Options[k] = rawVal
 		}
+	}
+}
+
+func applyPublishConfigMap(dst *contracts.PublishConfig, m map[string]any) {
+	if dst == nil || m == nil {
+		return
+	}
+	for k, rawVal := range m {
+		switch k {
+		case "registry":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Registry = strings.TrimSpace(v)
+			}
+		case "repository":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Repository = strings.TrimSpace(v)
+			}
+		case "branch":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Branch = strings.TrimSpace(v)
+			}
+		case "tag":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Tag = strings.TrimSpace(v)
+			}
+		case "tag_prefix":
+			if v, ok := rawVal.(string); ok {
+				dst.TagPrefix = v
+			}
+		case "access":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Access = strings.TrimSpace(v)
+			}
+		case "tool":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Tool = strings.TrimSpace(v)
+			}
+		case "token_env":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.TokenEnv = strings.TrimSpace(v)
+			}
+		case "username_env":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.UsernameEnv = strings.TrimSpace(v)
+			}
+		case "password_env":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.PasswordEnv = strings.TrimSpace(v)
+			}
+		case "scope":
+			if v, ok := rawVal.(string); ok && strings.TrimSpace(v) != "" {
+				dst.Scope = strings.TrimSpace(v)
+			}
+		case "extra_args":
+			if v, ok := rawVal.([]string); ok && len(v) > 0 {
+				dst.ExtraArgs = append([]string(nil), v...)
+			}
+		}
+	}
+}
+
+func mergePublishConfig(dst *contracts.PublishConfig, src contracts.PublishConfig) {
+	if src.Registry != "" {
+		dst.Registry = src.Registry
+	}
+	if src.Repository != "" {
+		dst.Repository = src.Repository
+	}
+	if src.Branch != "" {
+		dst.Branch = src.Branch
+	}
+	if src.Tag != "" {
+		dst.Tag = src.Tag
+	}
+	if src.TagPrefix != "" {
+		dst.TagPrefix = src.TagPrefix
+	}
+	if src.Access != "" {
+		dst.Access = src.Access
+	}
+	if src.Tool != "" {
+		dst.Tool = src.Tool
+	}
+	if src.TokenEnv != "" {
+		dst.TokenEnv = src.TokenEnv
+	}
+	if src.UsernameEnv != "" {
+		dst.UsernameEnv = src.UsernameEnv
+	}
+	if src.PasswordEnv != "" {
+		dst.PasswordEnv = src.PasswordEnv
+	}
+	if src.Scope != "" {
+		dst.Scope = src.Scope
+	}
+	if len(src.ExtraArgs) > 0 {
+		dst.ExtraArgs = append([]string(nil), src.ExtraArgs...)
 	}
 }
 
@@ -542,6 +686,19 @@ func applyTargetGenerateOptions(t *target.TargetOptions, ov contracts.TargetGene
 	if ov.PackageDescription != "" {
 		t.PackageDescription = ov.PackageDescription
 	}
+	if ov.PackageLicense != "" {
+		t.PackageLicense = ov.PackageLicense
+	}
+	if ov.PackageAuthor != "" {
+		t.PackageAuthor = ov.PackageAuthor
+	}
+	if ov.PackageRepository != "" {
+		t.PackageRepository = ov.PackageRepository
+	}
+	if ov.PackageHomepage != "" {
+		t.PackageHomepage = ov.PackageHomepage
+	}
+	mergePublishConfig(&t.Publish, ov.Publish)
 	if len(ov.Options) > 0 {
 		if t.Options == nil {
 			t.Options = make(map[string]any, len(ov.Options))
@@ -550,6 +707,117 @@ func applyTargetGenerateOptions(t *target.TargetOptions, ov contracts.TargetGene
 			t.Options[k] = v
 		}
 	}
+}
+
+// Publish builds and publishes generated target packages to configured registries.
+func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.PublishResult, error) {
+	var merged contracts.PublishOptions
+	for _, opt := range opts {
+		if len(opt.Targets) > 0 {
+			merged.Targets = opt.Targets
+		}
+		if opt.Version != "" {
+			merged.Version = opt.Version
+		}
+		if opt.Registry != "" {
+			merged.Registry = opt.Registry
+		}
+		if opt.Tag != "" {
+			merged.Tag = opt.Tag
+		}
+		if opt.Access != "" {
+			merged.Access = opt.Access
+		}
+		if opt.DryRun {
+			merged.DryRun = true
+		}
+		if opt.GenerateFirst {
+			merged.GenerateFirst = true
+		}
+		if opt.SkipBuild {
+			merged.SkipBuild = true
+		}
+		if len(opt.TargetOptions) > 0 {
+			if merged.TargetOptions == nil {
+				merged.TargetOptions = make(map[string]contracts.TargetGenerateOptions, len(opt.TargetOptions))
+			}
+			for k, v := range opt.TargetOptions {
+				merged.TargetOptions[k] = v
+			}
+		}
+	}
+
+	genOpts := contracts.GenerateOptions{
+		Targets:        merged.Targets,
+		PackageVersion: merged.Version,
+		TargetOptions:  merged.TargetOptions,
+	}
+
+	if merged.GenerateFirst {
+		if _, err := w.Generate(genOpts); err != nil {
+			return nil, err
+		}
+	}
+
+	resolved, err := w.resolveOptions(genOpts)
+	if err != nil {
+		return nil, err
+	}
+
+	runner := w.runner
+	if runner == nil {
+		runner = publisher.OSRunner{}
+	}
+
+	ctx := context.Background()
+	results := make(map[string]*contracts.PublishTargetResult, len(resolved.Targets))
+
+	for _, t := range resolved.Targets {
+		pubCfg := t.Publish
+		if merged.Registry != "" {
+			pubCfg.Registry = merged.Registry
+		}
+		if merged.Tag != "" {
+			pubCfg.Tag = merged.Tag
+		}
+		if merged.Access != "" {
+			pubCfg.Access = merged.Access
+		}
+
+		pub, err := publisher.ForTarget(t.Target)
+		if err != nil {
+			return nil, err
+		}
+
+		version := t.PackageVersion
+		if merged.Version != "" {
+			version = merged.Version
+		}
+		pkgName := t.PackageName
+		if pkgName == "" && t.Target == contracts.TargetGo {
+			pkgName = t.OptionString("module_path", "")
+		}
+
+		tr, err := pub.Publish(ctx, publisher.TargetPublishInput{
+			Target:       t.Target,
+			OutputPath:   t.Path,
+			PackageName:  pkgName,
+			Version:      version,
+			StampVersion: merged.Version != "" && !merged.GenerateFirst,
+			DryRun:       merged.DryRun,
+			SkipBuild:    merged.SkipBuild,
+			Publish:      pubCfg,
+		}, runner)
+		if err != nil {
+			return nil, fmt.Errorf("wayfinder: publish [%s] failed: %w", t.Target, err)
+		}
+		results[t.Target] = tr
+	}
+
+	return &contracts.PublishResult{
+		DryRun:  merged.DryRun,
+		Targets: results,
+	}, nil
 }
 
 func appendUniqueFile(files []string, path string) []string {

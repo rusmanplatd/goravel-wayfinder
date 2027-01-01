@@ -19,6 +19,7 @@ func renderSpringBuildGradle(opts target.TargetOptions, javaPkg string) string {
 
 	return fmt.Sprintf(`plugins {
     `+"`java-library`"+`
+    `+"`maven-publish`"+`
 }
 
 group = %q
@@ -39,7 +40,8 @@ dependencies {
     api("com.fasterxml.jackson.core:jackson-databind:%s")
     api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:%s")
 }
-`, javaPkg, version, javaVer, springVer, jacksonVer, jacksonVer)
+`, javaPkg, version, javaVer, springVer, jacksonVer, jacksonVer) +
+		target.RenderGradlePublishExtras(opts, "wayfinder-spring-client", "Auto-generated Goravel Wayfinder Spring RestClient client.")
 }
 
 func writeSpringClientFiles(wayfinderDir, basePkg string) ([]string, error) {

@@ -53,6 +53,14 @@ func init() {
 		// Named routes to exclude from generation (supports trailing "*" wildcard).
 		"ignore_routes": []string{},
 
+		// Optional shared package metadata defaults inherited by all targets
+		// (overridable per target under "targets").
+		// "package_version":    "0.1.0",
+		// "package_license":    "MIT",
+		// "package_author":     "Acme Corp <dev@acme.dev>",
+		// "package_repository": "https://github.com/acme/api-clients",
+		// "package_homepage":   "https://docs.acme.dev",
+
 		// Optional multi-target configuration. When omitted or empty, Wayfinder
 		// defaults to generating only the "ts" target.
 		// Supported targets: "ts", "dart", "kotlin", "ktor" ("kotlin-ktor"), "go" ("golang"), "swift", "alamofire" ("swift-alamofire"), "java" ("apache-httpclient"), "spring" ("spring-restclient"), "python" ("requests", "python-requests"), "aiohttp" ("python-aiohttp").
@@ -60,7 +68,15 @@ func init() {
 		// Example:
 		// "targets": map[string]any{
 		// 	"ts": map[string]any{
-		// 		"path": "resources/wayfinder/ts",
+		// 		"path":                "resources/wayfinder/ts",
+		// 		"package_name":        "@acme/wayfinder-client",
+		// 		"package_version":     "0.1.0",
+		// 		"package_description": "Auto-generated Goravel Wayfinder TypeScript client.",
+		// 		"publish": map[string]any{
+		// 			"registry":  "https://npm.pkg.github.com",
+		// 			"access":    "restricted",
+		// 			"token_env": "NPM_TOKEN",
+		// 		},
 		// 	},
 		// 	"dart": map[string]any{
 		// 		"path":                "resources/wayfinder/dart",
@@ -69,11 +85,20 @@ func init() {
 		// 		"package_description": "Auto-generated Goravel Wayfinder Dart/Dio client.",
 		// 		"dio_version":         "^5.7.0",
 		// 		"sdk_constraint":      ">=3.0.0 <4.0.0",
+		// 		"publish": map[string]any{
+		// 			"registry":  "https://pub.internal.acme.dev",
+		// 			"token_env": "PUB_TOKEN",
+		// 		},
 		// 	},
 		// 	"kotlin": map[string]any{
 		// 		"path":             "resources/wayfinder/kotlin",
 		// 		"kotlin_package":   "com.example.wayfinder",
 		// 		"retrofit_version": "2.11.0",
+		// 		"publish": map[string]any{
+		// 			"registry":     "https://maven.pkg.github.com/acme/wayfinder",
+		// 			"username_env": "GITHUB_ACTOR",
+		// 			"password_env": "GITHUB_TOKEN",
+		// 		},
 		// 	},
 		// 	"ktor": map[string]any{
 		// 		"path":           "resources/wayfinder/ktor",
@@ -84,11 +109,19 @@ func init() {
 		// 		"path":        "resources/wayfinder/go",
 		// 		"module_path": "github.com/example/wayfinder-client",
 		// 		"go_version":  "1.22",
+		// 		"publish": map[string]any{
+		// 			"repository": "git@github.com:example/wayfinder-client.git",
+		// 			"branch":     "main",
+		// 		},
 		// 	},
 		// 	"swift": map[string]any{
 		// 		"path":                "resources/wayfinder/swift",
 		// 		"package_name":        "WayfinderClient",
 		// 		"swift_tools_version": "5.9",
+		// 		"publish": map[string]any{
+		// 			"repository": "git@github.com:example/wayfinder-swift.git",
+		// 			"branch":     "main",
+		// 		},
 		// 	},
 		// 	"alamofire": map[string]any{
 		// 		"path":              "resources/wayfinder/alamofire",
@@ -111,6 +144,10 @@ func init() {
 		// 		"python_requires":  ">=3.10",
 		// 		"pydantic_version": ">=2.0,<3.0",
 		// 		"requests_version": ">=2.31,<3.0",
+		// 		"publish": map[string]any{
+		// 			"registry":  "https://pypi.internal.acme.dev/simple/",
+		// 			"token_env": "PYPI_TOKEN",
+		// 		},
 		// 	},
 		// 	"aiohttp": map[string]any{
 		// 		"path":             "resources/wayfinder/aiohttp",

@@ -19,6 +19,7 @@ func renderApacheBuildGradle(opts target.TargetOptions, javaPkg string) string {
 
 	return fmt.Sprintf(`plugins {
     `+"`java-library`"+`
+    `+"`maven-publish`"+`
 }
 
 group = %q
@@ -39,7 +40,8 @@ dependencies {
     api("com.fasterxml.jackson.core:jackson-databind:%s")
     api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:%s")
 }
-`, javaPkg, version, javaVer, httpClientVer, jacksonVer, jacksonVer)
+`, javaPkg, version, javaVer, httpClientVer, jacksonVer, jacksonVer) +
+		target.RenderGradlePublishExtras(opts, "wayfinder-java-client", "Auto-generated Goravel Wayfinder Java/Apache HttpClient client.")
 }
 
 func writeApacheClientFiles(wayfinderDir, basePkg string) ([]string, error) {

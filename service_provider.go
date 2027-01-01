@@ -29,17 +29,20 @@ func (receiver *ServiceProvider) Boot(app foundation.Application) {
 		"setup/config/wayfinder.go": app.ConfigPath("wayfinder.go"),
 	})
 
+	resolveWayfinder := func() (contracts.Wayfinder, error) {
+		instance, err := app.Make(Binding)
+		if err != nil {
+			return nil, err
+		}
+		wf, ok := instance.(contracts.Wayfinder)
+		if !ok {
+			return nil, fmt.Errorf("wayfinder binding does not implement contracts.Wayfinder")
+		}
+		return wf, nil
+	}
+
 	app.Commands([]console.Command{
-		commands.NewGenerate(func() (contracts.Wayfinder, error) {
-			instance, err := app.Make(Binding)
-			if err != nil {
-				return nil, err
-			}
-			wf, ok := instance.(contracts.Wayfinder)
-			if !ok {
-				return nil, fmt.Errorf("wayfinder binding does not implement contracts.Wayfinder")
-			}
-			return wf, nil
-		}),
+		commands.NewGenerate(resolveWayfinder),
+		commands.NewPublish(resolveWayfinder),
 	})
 }

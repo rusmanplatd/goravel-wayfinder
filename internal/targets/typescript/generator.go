@@ -114,6 +114,34 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 		routesCount = count
 	}
 
+	// 5. Always emit npm package scaffolding (package.json, tsconfig.json, root index.ts).
+	hasActions := hasGeneratedFile(generatedFiles, filepath.Join(actionsDir, "index.ts"))
+	hasRoutes := hasGeneratedFile(generatedFiles, filepath.Join(routesDir, "index.ts"))
+	hasTypes := hasGeneratedFile(generatedFiles, filepath.Join(typesDir, "index.ts"))
+	hasSchemas := hasGeneratedFile(generatedFiles, filepath.Join(schemasDir, "index.ts"))
+
+	rootIndexPath := filepath.Join(outputPath, "index.ts")
+	if err := target.WriteFileWithDirs(rootIndexPath, renderRootIndexTS(hasActions, hasRoutes, hasTypes, hasSchemas)); err != nil {
+		return nil, err
+	}
+	generatedFiles = append(generatedFiles, rootIndexPath)
+
+	tsconfigPath := filepath.Join(outputPath, "tsconfig.json")
+	if err := target.WriteFileWithDirs(tsconfigPath, renderTSConfigJSON()); err != nil {
+		return nil, err
+	}
+	generatedFiles = append(generatedFiles, tsconfigPath)
+
+	pkgJSON, err := renderPackageJSON(opts, hasActions, hasRoutes, hasTypes, hasSchemas)
+	if err != nil {
+		return nil, err
+	}
+	pkgJSONPath := filepath.Join(outputPath, "package.json")
+	if err := target.WriteFileWithDirs(pkgJSONPath, pkgJSON); err != nil {
+		return nil, err
+	}
+	generatedFiles = append(generatedFiles, pkgJSONPath)
+
 	sort.Strings(generatedFiles)
 
 	return &contracts.TargetResult{
