@@ -108,3 +108,67 @@ func TestNonRunnableTargetsOmitRuntimeDir(t *testing.T) {
 		assert.NoDirExists(t, filepath.Join(outDir, runtimeDirName))
 	}
 }
+
+func TestPythonOfflineRuntimeEmissionAndLockResolution(t *testing.T) {
+	// Test pyodide-lock.json transitive dependency resolution.
+	lockJSON := []byte(`{
+		"packages": {
+			"pydantic": {"file_name": "pydantic-2.9.2-py3-none-any.whl", "depends": ["pydantic-core", "annotated-types", "typing-extensions"]},
+			"pydantic_core": {"file_name": "pydantic_core-2.23.4-cp312-cp312-emscripten_3_1_58_wasm32.whl", "depends": ["typing-extensions"]},
+			"annotated-types": {"file_name": "annotated_types-0.7.0-py3-none-any.whl", "depends": []},
+			"typing-extensions": {"file_name": "typing_extensions-4.12.2-py3-none-any.whl", "depends": []}
+		}
+	}`)
+	wheels, err := resolvePyodidePackageWheels(lockJSON, []string{"pydantic"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"annotated_types-0.7.0-py3-none-any.whl",
+		"pydantic-2.9.2-py3-none-any.whl",
+		"pydantic_core-2.23.4-cp312-cp312-emscripten_3_1_58_wasm32.whl",
+		"typing_extensions-4.12.2-py3-none-any.whl",
+	}, wheels)
+
+	// Stub network fetcher to test offline sidecar emission, template wiring, and CleanStale.
+	origFetcher := fetchPyodideArtifactsFn
+	t.Cleanup(func() { fetchPyodideArtifactsFn = origFetcher })
+	fetchPyodideArtifactsFn = func() ([]byte, error) {
+		return []byte("stub-gz-bundle"), nil
+	}
+
+	for _, tgt := range []string{contracts.TargetPython, contracts.TargetAiohttp} {
+		outDir := t.TempDir()
+		pyproject := filepath.Join(outDir, "pyproject.toml")
+		require.NoError(t, target.WriteFileWithDirs(pyproject, "[project]\nname = \"wayfinder-client\"\n"))
+
+		res, genErr := Generate(Input{
+			Target:         tgt,
+			OutputPath:     outDir,
+			GeneratedFiles: []string{pyproject},
+		})
+		require.NoError(t, genErr)
+		require.Len(t, res.RuntimeFiles, 2)
+
+		bridgePath := filepath.Join(outDir, runtimeDirName, "python-bridge.js")
+		runtimePath := filepath.Join(outDir, runtimeDirName, "pyodide-runtime.js")
+		assert.FileExists(t, bridgePath)
+		assert.FileExists(t, runtimePath)
+
+		htmlBytes, readErr := os.ReadFile(res.DocsPath)
+		require.NoError(t, readErr)
+		html := string(htmlBytes)
+		assert.Contains(t, html, `"runnable":true`)
+		assert.Contains(t, html, "runPythonPlayground")
+		assert.Contains(t, html, "./wayfinder-runtime/pyodide-runtime.js")
+		assert.Contains(t, html, "./wayfinder-runtime/python-bridge.js")
+
+		// Verify python-bridge.js is valid JavaScript syntax via node if available.
+		if nodeBin, lookErr := exec.LookPath("node"); lookErr == nil {
+			out, checkErr := exec.Command(nodeBin, "--check", bridgePath).CombinedOutput()
+			require.NoError(t, checkErr, "node --check failed on python-bridge.js: %s", string(out))
+		}
+
+		require.NoError(t, CleanStale(outDir))
+		assert.NoFileExists(t, res.DocsPath)
+		assert.NoDirExists(t, filepath.Join(outDir, runtimeDirName))
+	}
+}

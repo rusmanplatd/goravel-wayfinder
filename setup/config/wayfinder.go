@@ -55,7 +55,7 @@ func init() {
 
 		// Optional multi-target configuration. When omitted or empty, Wayfinder
 		// defaults to generating only the "ts" target.
-		// Supported targets: "ts", "dart", "kotlin", "ktor" ("kotlin-ktor"), "go" ("golang"), "swift", "alamofire" ("swift-alamofire"), "java" ("apache-httpclient"), "spring" ("spring-restclient").
+		// Supported targets: "ts", "dart", "kotlin", "ktor" ("kotlin-ktor"), "go" ("golang"), "swift", "alamofire" ("swift-alamofire"), "java" ("apache-httpclient"), "spring" ("spring-restclient"), "python" ("requests", "python-requests"), "aiohttp" ("python-aiohttp").
 		//
 		// Example:
 		// "targets": map[string]any{
@@ -104,6 +104,20 @@ func init() {
 		// 		"path":           "resources/wayfinder/spring",
 		// 		"java_package":   "com.example.wayfinder",
 		// 		"spring_version": "6.2.1",
+		// 	},
+		// 	"python": map[string]any{
+		// 		"path":             "resources/wayfinder/python",
+		// 		"package_name":     "wayfinder_client",
+		// 		"python_requires":  ">=3.10",
+		// 		"pydantic_version": ">=2.0,<3.0",
+		// 		"requests_version": ">=2.31,<3.0",
+		// 	},
+		// 	"aiohttp": map[string]any{
+		// 		"path":             "resources/wayfinder/aiohttp",
+		// 		"package_name":     "wayfinder_aiohttp_client",
+		// 		"python_requires":  ">=3.10",
+		// 		"pydantic_version": ">=2.0,<3.0",
+		// 		"aiohttp_version":  ">=3.9,<4.0",
 		// 	},
 		// },
 	})

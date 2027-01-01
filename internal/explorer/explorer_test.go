@@ -31,6 +31,8 @@ func TestProfileForTargetCoversAllTargets(t *testing.T) {
 		{contracts.TargetAlamofire, "swift", "swift"},
 		{contracts.TargetJava, "java", "java"},
 		{contracts.TargetSpring, "java", "java"},
+		{contracts.TargetPython, "python", "py"},
+		{contracts.TargetAiohttp, "python", "py"},
 	}
 
 	for _, tc := range cases {
@@ -57,6 +59,8 @@ func TestClassifyGeneratedFileAcrossTargets(t *testing.T) {
 	assert.Equal(t, "runtime", classifyGeneratedFile("go.mod"))
 	assert.Equal(t, "runtime", classifyGeneratedFile("Package.swift"))
 	assert.Equal(t, "runtime", classifyGeneratedFile("build.gradle.kts"))
+	assert.Equal(t, "runtime", classifyGeneratedFile("pyproject.toml"))
+	assert.Equal(t, "runtime", classifyGeneratedFile("src/wayfinder_client/py.typed"))
 	assert.Equal(t, "other", classifyGeneratedFile("README.md"))
 }
 
@@ -108,6 +112,30 @@ const apiVersion = 'v1';
 		assert.Equal(t, Symbol{Kind: "enum", Name: "Status", Line: 2}, syms[1])
 		assert.Equal(t, Symbol{Kind: "type", Name: "PostMap", Line: 3}, syms[2])
 		assert.Equal(t, Symbol{Kind: "const", Name: "apiVersion", Line: 4}, syms[3])
+	})
+
+	t.Run("python", func(t *testing.T) {
+		src := `class OrderStatus(str, Enum):
+    PENDING = "pending"
+
+class Post(BaseModel):
+    id: int
+
+def show_url(id: int) -> str:
+    return f"/posts/{id}"
+
+async def show(id: int) -> Post:
+    pass
+
+def _internal_helper():
+    pass
+`
+		syms := extractSymbols("src/wayfinder_client/actions/post_controller.py", src)
+		require.Len(t, syms, 4)
+		assert.Equal(t, Symbol{Kind: "enum", Name: "OrderStatus", Line: 1}, syms[0])
+		assert.Equal(t, Symbol{Kind: "class", Name: "Post", Line: 4}, syms[1])
+		assert.Equal(t, Symbol{Kind: "function", Name: "show_url", Line: 7}, syms[2])
+		assert.Equal(t, Symbol{Kind: "function", Name: "show", Line: 10}, syms[3])
 	})
 
 	t.Run("kotlin", func(t *testing.T) {

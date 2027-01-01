@@ -4623,6 +4623,47 @@
         appendConsole("meta", "Finished in " + (resp.durationMs || 0) + " ms");
       }
 
+      var pythonReadyPromise = null;
+      async function ensurePythonReady() {
+        if (typeof window.__wayfinderRunPython === "function" && window.__WAYFINDER_PYODIDE_BUNDLE_GZ_B64__) return;
+        if (pythonReadyPromise) return pythonReadyPromise;
+
+        pythonReadyPromise = (async function () {
+          appendConsole("meta", "Loading offline Python WASM (Pyodide) runtime (first run only)...");
+          if (!window.__WAYFINDER_PYODIDE_BUNDLE_GZ_B64__) {
+            await loadRuntimeScript("./wayfinder-runtime/pyodide-runtime.js");
+          }
+          if (typeof window.__wayfinderRunPython !== "function") {
+            await loadRuntimeScript("./wayfinder-runtime/python-bridge.js");
+          }
+          if (typeof window.__wayfinderRunPython !== "function" || !window.__WAYFINDER_PYODIDE_BUNDLE_GZ_B64__) {
+            throw new Error("Offline Python runtime assets missing in ./wayfinder-runtime/");
+          }
+        })().catch(function (err) {
+          pythonReadyPromise = null;
+          throw err;
+        });
+
+        return pythonReadyPromise;
+      }
+
+      async function runPythonPlayground(entryPath) {
+        await ensurePythonReady();
+        var filesMap = {};
+        FILES.forEach(function (f) { filesMap[f.path] = f.content; });
+        var reqJSON = JSON.stringify({
+          entryFile: entryPath,
+          baseUrl: runBaseUrl || "",
+          files: filesMap
+        });
+        var rawResp = await window.__wayfinderRunPython(reqJSON);
+        var resp = JSON.parse(rawResp || "{}");
+        if (resp.stdout) appendConsole("log", resp.stdout.replace(/\n$/, ""));
+        if (resp.stderr) appendConsole("warn", resp.stderr.replace(/\n$/, ""));
+        if (resp.error) appendConsole("error", resp.error);
+        appendConsole("meta", "Finished in " + (resp.durationMs || 0) + " ms");
+      }
+
       async function runActivePlayground() {
         if (!IS_RUNNABLE || isRunningPlayground) return;
         var fp = state.selectedFile;
@@ -4639,6 +4680,8 @@
             await runTypeScriptPlayground(fp);
           } else if (TARGET_ID === "go") {
             await runGoPlayground(fp);
+          } else if (TARGET_ID === "python" || TARGET_ID === "aiohttp") {
+            await runPythonPlayground(fp);
           }
         } catch (err) {
           appendConsole("error", err && err.message ? err.message : String(err));

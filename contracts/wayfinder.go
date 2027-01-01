@@ -10,6 +10,8 @@ const (
 	TargetAlamofire  = "alamofire"
 	TargetJava       = "java"
 	TargetSpring     = "spring"
+	TargetPython     = "python"
+	TargetAiohttp    = "aiohttp"
 )
 
 // TargetGenerateOptions configures overrides for a single generation target

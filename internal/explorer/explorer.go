@@ -176,6 +176,12 @@ func Generate(in Input) (*Result, error) {
 			return nil, rtErr
 		}
 		runtimeAbsPaths = append(runtimeAbsPaths, rtFiles...)
+	case contracts.TargetPython, contracts.TargetAiohttp:
+		rtFiles, rtErr := writePythonOfflineRuntime(in.OutputPath)
+		if rtErr != nil {
+			return nil, rtErr
+		}
+		runtimeAbsPaths = append(runtimeAbsPaths, rtFiles...)
 	}
 	for _, p := range runtimeAbsPaths {
 		if rel, err := filepath.Rel(in.OutputPath, p); err == nil {

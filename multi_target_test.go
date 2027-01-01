@@ -127,20 +127,20 @@ func TestResolveOptionsSingleDartTargetWithPath(t *testing.T) {
 func TestResolveOptionsRejectsUnsupportedTarget(t *testing.T) {
 	wf := NewWayfinder(nil, &stubRouter{})
 	_, err := wf.resolveOptions(contracts.GenerateOptions{
-		Targets: []string{"ts", "python"},
+		Targets: []string{"ts", "ruby"},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unsupported target "python"`)
-	assert.Contains(t, err.Error(), "ts, dart, kotlin, ktor, go, swift, alamofire, java, spring")
+	assert.Contains(t, err.Error(), `unsupported target "ruby"`)
+	assert.Contains(t, err.Error(), "ts, dart, kotlin, ktor, go, swift, alamofire, java, spring, python, aiohttp")
 }
 
 func TestResolveOptionsUniformDefaultsAndGolangAlias(t *testing.T) {
 	wf := NewWayfinder(nil, &stubRouter{})
 	resolved, err := wf.resolveOptions(contracts.GenerateOptions{
-		Targets: []string{"ts", "dart", "kotlin", "kotlin-ktor", "ktor", "golang", "go", "swift", "swift-alamofire", "alamofire", "apache-httpclient", "java", "spring-restclient", "spring"},
+		Targets: []string{"ts", "dart", "kotlin", "kotlin-ktor", "ktor", "golang", "go", "swift", "swift-alamofire", "alamofire", "apache-httpclient", "java", "spring-restclient", "spring", "requests", "python-requests", "python", "python-aiohttp", "aiohttp"},
 	})
 	require.NoError(t, err)
-	require.Len(t, resolved.Targets, 9)
+	require.Len(t, resolved.Targets, 11)
 
 	expected := map[string]string{
 		contracts.TargetTypeScript: "resources/wayfinder/ts",
@@ -152,6 +152,8 @@ func TestResolveOptionsUniformDefaultsAndGolangAlias(t *testing.T) {
 		contracts.TargetAlamofire:  "resources/wayfinder/alamofire",
 		contracts.TargetJava:       "resources/wayfinder/java",
 		contracts.TargetSpring:     "resources/wayfinder/spring",
+		contracts.TargetPython:     "resources/wayfinder/python",
+		contracts.TargetAiohttp:    "resources/wayfinder/aiohttp",
 	}
 	for _, tgt := range resolved.Targets {
 		assert.Equal(t, expected[tgt.Target], tgt.Path)

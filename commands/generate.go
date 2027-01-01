@@ -40,7 +40,7 @@ func (g *Generate) Extend() command.Extend {
 			},
 			&command.StringFlag{
 				Name:  "target",
-				Usage: "Comma-separated generation targets to run (e.g. ts, dart, kotlin, ktor, go, swift, alamofire, java, spring)",
+				Usage: "Comma-separated generation targets to run (e.g. ts, dart, kotlin, ktor, go, swift, alamofire, java, spring, python, aiohttp)",
 			},
 			&command.BoolFlag{
 				Name:  "skip-actions",

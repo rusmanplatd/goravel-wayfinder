@@ -96,6 +96,24 @@ func ProfileForTarget(targetName string) TargetProfile {
 			DefaultExtension: "java",
 			StarterContent:   "// Playground scratchpad (saved locally in your browser)\n\npublic class Scratch {\n    public static String example() {\n        return \"Wayfinder Spring Playground\";\n    }\n}\n",
 		}
+	case contracts.TargetPython, "requests", "python-requests":
+		return TargetProfile{
+			Target:           contracts.TargetPython,
+			Label:            "Python / requests",
+			DefaultLanguage:  "python",
+			DefaultExtension: "py",
+			StarterContent:   "# Playground scratchpad (saved locally in your browser)\n# Press Ctrl+Enter (or click Run) to execute offline via Python WASM (Pyodide).\n\nmessage = \"Hello from Wayfinder Python (requests) Playground!\"\nprint(message)\nprint(\"1 + 2 =\", 1 + 2)\n",
+			Runnable:         true,
+		}
+	case contracts.TargetAiohttp, "python-aiohttp":
+		return TargetProfile{
+			Target:           contracts.TargetAiohttp,
+			Label:            "Python / aiohttp",
+			DefaultLanguage:  "python",
+			DefaultExtension: "py",
+			StarterContent:   "# Playground scratchpad (saved locally in your browser)\n# Press Ctrl+Enter (or click Run) to execute offline via Python WASM (Pyodide).\n# Top-level await is supported.\n\nasync def main() -> None:\n    message = \"Hello from Wayfinder Python (aiohttp) Playground!\"\n    print(message)\n    print(\"1 + 2 =\", 1 + 2)\n\nawait main()\n",
+			Runnable:         true,
+		}
 	default:
 		name := strings.TrimSpace(targetName)
 		if name == "" {
@@ -116,7 +134,7 @@ func classifyGeneratedFile(relPath string) string {
 	base := filepath.Base(norm)
 
 	switch base {
-	case "pubspec.yaml", "go.mod", "package.swift", "build.gradle.kts", "settings.gradle.kts", "tsconfig.json", "package.json":
+	case "pubspec.yaml", "go.mod", "package.swift", "build.gradle.kts", "settings.gradle.kts", "tsconfig.json", "package.json", "pyproject.toml", "py.typed":
 		return "runtime"
 	}
 
@@ -148,6 +166,8 @@ var (
 	kotlinDeclRegex = regexp.MustCompile(`^(?:(?:public|internal|open|sealed|abstract|data|enum|annotation|value|inline|suspend)\s+)*(class|interface|object|typealias|fun)\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	swiftDeclRegex  = regexp.MustCompile(`^(?:(?:public|open|internal|final|indirect|nonisolated|static)\s+)*(struct|class|enum|protocol|actor|typealias|func)\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	javaDeclRegex   = regexp.MustCompile(`^(?:(?:public|protected|abstract|final|static|sealed|non-sealed)\s+)*(class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	pyClassRegex    = regexp.MustCompile(`^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?\s*:`)
+	pyDefRegex      = regexp.MustCompile(`^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 )
 
 func extractSymbols(relPath, content string) []Symbol {
@@ -165,6 +185,8 @@ func extractSymbols(relPath, content string) []Symbol {
 		return extractSwiftSymbols(content)
 	case ".java":
 		return extractJavaSymbols(content)
+	case ".py":
+		return extractPythonSymbols(content)
 	default:
 		return nil
 	}
@@ -295,6 +317,30 @@ func extractJavaSymbols(content string) []Symbol {
 				kind = "class"
 			}
 			symbols = append(symbols, Symbol{Kind: kind, Name: m[2], Line: i + 1})
+		}
+	}
+	return symbols
+}
+
+func extractPythonSymbols(content string) []Symbol {
+	var symbols []Symbol
+	for i, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if m := pyClassRegex.FindStringSubmatch(trimmed); len(m) >= 2 {
+			kind := "class"
+			if len(m) >= 3 && strings.Contains(m[2], "Enum") {
+				kind = "enum"
+			}
+			symbols = append(symbols, Symbol{Kind: kind, Name: m[1], Line: i + 1})
+			continue
+		}
+		if m := pyDefRegex.FindStringSubmatch(trimmed); len(m) == 2 {
+			if !strings.HasPrefix(m[1], "_") {
+				symbols = append(symbols, Symbol{Kind: "function", Name: m[1], Line: i + 1})
+			}
 		}
 	}
 	return symbols

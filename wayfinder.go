@@ -13,12 +13,14 @@ import (
 	"github.com/rusmanplatd/goravel-wayfinder/internal/explorer"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/ir"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/target"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/aiohttp"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/alamofire"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/dart"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/golang"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/java"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/kotlin"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/ktor"
+	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/requests"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/spring"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/swift"
 	"github.com/rusmanplatd/goravel-wayfinder/internal/targets/typescript"
@@ -46,6 +48,8 @@ func NewWayfinder(cfg config.Config, router route.Route) *Wayfinder {
 	w.registerGenerator(alamofire.New())
 	w.registerGenerator(java.New())
 	w.registerGenerator(spring.New())
+	w.registerGenerator(requests.New())
+	w.registerGenerator(aiohttp.New())
 	return w
 }
 
