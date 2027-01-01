@@ -253,7 +253,7 @@ from %s.wayfinder import (
     build_route_url,
 )
 %s
-BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "")
+BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "http://localhost:3000")
 
 with WayfinderClient(base_url=BASE_URL) as client:
     # 1. GET list: %s %s
@@ -427,7 +427,7 @@ from %s.wayfinder import (
     build_route_url,
 )
 %s
-BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "")
+BASE_URL = os.environ.get("WAYFINDER_BASE_URL", "http://localhost:3000")
 
 async def main() -> None:
     async with WayfinderClient(base_url=BASE_URL) as client:
