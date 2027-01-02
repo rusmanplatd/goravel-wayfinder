@@ -121,7 +121,7 @@ func (g *Generator) Generate(shared *target.SharedContext, opts target.TargetOpt
 	hasSchemas := hasGeneratedFile(generatedFiles, filepath.Join(schemasDir, "index.ts"))
 
 	rootIndexPath := filepath.Join(outputPath, "index.ts")
-	if err := target.WriteFileWithDirs(rootIndexPath, renderRootIndexTS(hasActions, hasRoutes, hasTypes, hasSchemas)); err != nil {
+	if err := target.WriteFileWithDirs(rootIndexPath, renderRootIndexTS(hasActions, hasRoutes, hasTypes)); err != nil {
 		return nil, err
 	}
 	generatedFiles = append(generatedFiles, rootIndexPath)

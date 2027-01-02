@@ -633,10 +633,10 @@ func (c *zodRenderContext) renderStructSchema(st *ir.ScannedType, structType *as
 
 	expr := baseSchemas[0]
 	for _, base := range baseSchemas[1:] {
-		expr = fmt.Sprintf("%s.extend(%s.shape)", expr, base)
+		expr = fmt.Sprintf("(%s as z.ZodObject<any>).extend((%s as z.ZodObject<any>).shape)", expr, base)
 	}
 	if len(allFields) > 0 {
-		return fmt.Sprintf("%s.extend({\n%s})", expr, renderZodFields(allFields))
+		return fmt.Sprintf("(%s as z.ZodObject<any>).extend({\n%s})", expr, renderZodFields(allFields))
 	}
 	return expr
 }
@@ -933,7 +933,7 @@ func applyFormRequestRules(propName string, fieldType ast.Expr, baseZod string, 
 					optional: subOpt,
 				})
 			}
-			inner = fmt.Sprintf("%s.extend({\n%s})", inner, renderZodFields(extFields))
+			inner = fmt.Sprintf("(%s as z.ZodObject<any>).extend({\n%s})", inner, renderZodFields(extFields))
 		}
 		expr = fmt.Sprintf("z.array(%s)", inner)
 	}

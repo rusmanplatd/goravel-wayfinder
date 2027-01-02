@@ -89,3 +89,88 @@ func TestNPMPublisherMissingTokenEnvFailsBeforeRun(t *testing.T) {
 	assert.Contains(t, err.Error(), "MISSING_NPM_TOKEN_999")
 	assert.Empty(t, runner.calls)
 }
+
+func TestNPMPublisherDryRunSkipsMissingTokenEnv(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"@acme/client","version":"0.1.0"}`), 0o644))
+
+	runner := &mockRunner{available: map[string]bool{"npm": true, "tsc": true}}
+	p := &NPMPublisher{}
+	res, err := p.Publish(context.Background(), TargetPublishInput{
+		Target:     contracts.TargetTypeScript,
+		OutputPath: dir,
+		DryRun:     true,
+		Publish:    contracts.PublishConfig{TokenEnv: "MISSING_NPM_TOKEN_999"},
+	}, runner)
+	require.NoError(t, err)
+	assert.True(t, res.DryRun)
+	require.Len(t, runner.calls, 2)
+	assert.Equal(t, "tsc", runner.calls[0].Name)
+	assert.Equal(t, "npm", runner.calls[1].Name)
+	assert.NotContains(t, runner.calls[1].Args, "--userconfig")
+}
+
+func TestNPMPublisherTempDepsInstallCleanupAndSpecifierRewrite(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{
+  "name": "@acme/client",
+  "version": "0.1.0",
+  "peerDependencies": { "zod": "^4.0.0" },
+  "devDependencies": { "typescript": "^5.7.0" }
+}`), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "schemas"), 0o755))
+
+	runner := &mockRunner{
+		available: map[string]bool{"npm": true, "npx": true},
+		onRun: func(spec CmdSpec) (CmdOutput, error) {
+			if spec.Name == "npm" && len(spec.Args) > 0 && spec.Args[0] == "install" {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "node_modules", "zod"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(`{}`), 0o644))
+			}
+			if spec.Name == "npx" {
+				// Simulate tsc emitting extensionless relative imports into dist/.
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "dist", "actions"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "actions", "index.js"), []byte("export const a = 1;\n"), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "actions", "index.d.ts"), []byte("export declare const a: number;\n"), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "http.js"), []byte("export const http = {};\n"), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "http.d.ts"), []byte("export declare const http: object;\n"), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "index.js"), []byte("export * as actions from './actions';\nexport { http } from './http';\n"), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "dist", "index.d.ts"), []byte("export * as actions from './actions';\nexport { http } from './http';\n"), 0o644))
+			}
+			return CmdOutput{Stdout: "ok"}, nil
+		},
+	}
+
+	p := &NPMPublisher{}
+	_, err := p.Publish(context.Background(), TargetPublishInput{
+		Target:     contracts.TargetTypeScript,
+		OutputPath: dir,
+		DryRun:     true,
+	}, runner)
+	require.NoError(t, err)
+
+	// Expect: npm install -> npx --no-install tsc -> npm publish --dry-run
+	require.Len(t, runner.calls, 3)
+	assert.Equal(t, "npm", runner.calls[0].Name)
+	assert.Contains(t, runner.calls[0].Args, "install")
+	assert.Contains(t, runner.calls[0].Args, "typescript@^5.7.0")
+	assert.Contains(t, runner.calls[0].Args, "zod@^4.0.0")
+	assert.Equal(t, "npx", runner.calls[1].Name)
+	assert.Equal(t, "npm", runner.calls[2].Name)
+	assert.Contains(t, runner.calls[2].Args, "publish")
+
+	// Temp node_modules and package-lock.json must be cleaned up.
+	assert.NoDirExists(t, filepath.Join(dir, "node_modules"))
+	assert.NoFileExists(t, filepath.Join(dir, "package-lock.json"))
+
+	// Relative specifiers in dist/index.js and dist/index.d.ts must be rewritten.
+	jsBytes, err := os.ReadFile(filepath.Join(dir, "dist", "index.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(jsBytes), "from './actions/index.js'")
+	assert.Contains(t, string(jsBytes), "from './http.js'")
+
+	dtsBytes, err := os.ReadFile(filepath.Join(dir, "dist", "index.d.ts"))
+	require.NoError(t, err)
+	assert.Contains(t, string(dtsBytes), "from './actions/index.js'")
+	assert.Contains(t, string(dtsBytes), "from './http.js'")
+}

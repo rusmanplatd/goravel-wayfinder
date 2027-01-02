@@ -496,6 +496,7 @@ func TestTypeScriptPackageScaffoldingDefaultAndCustom(t *testing.T) {
 	assert.Contains(t, pkgStr, `"index.html"`)
 	assert.Contains(t, pkgStr, `"wayfinder-runtime"`)
 	assert.Contains(t, pkgStr, `"README.md"`)
+	assert.Contains(t, pkgStr, `"peerDependencies"`)
 	assert.Contains(t, pkgStr, `"zod"`)
 
 	rawIndex, err := os.ReadFile(filepath.Join(defaultDir, "index.ts"))

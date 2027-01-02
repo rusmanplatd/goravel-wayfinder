@@ -177,7 +177,7 @@ type User struct {
 	assert.Contains(t, rs, "nickname: z.string().max(30).nullable().optional(),")
 	assert.Contains(t, rs, "tags: z.array(z.string().min(1)).optional(),")
 	assert.Contains(t, rs, "scores: z.array(z.number().int()).optional(),")
-	assert.Contains(t, rs, "items: z.array(ValidationItemSchema.extend({")
+	assert.Contains(t, rs, "items: z.array((ValidationItemSchema as z.ZodObject<any>).extend({")
 	assert.Contains(t, rs, "name: z.string().min(1).optional(),")
 	assert.Contains(t, rs, "code: z.string().regex(new RegExp('^\\\\d{4,6}$')),")
 	assert.Contains(t, rs, "optional: z.string().optional(),")
@@ -208,8 +208,11 @@ type User struct {
   refine(fn: (v: any) => boolean): ZodTypeAny;
   extend(shape: Record<string, ZodTypeAny>): ZodObject;
 }
-export interface ZodObject extends ZodTypeAny {
-  shape: Record<string, ZodTypeAny>;
+export interface ZodObject<T = any> extends ZodTypeAny {
+  shape: T;
+}
+export declare namespace z {
+  export type ZodObject<T = any> = import('./index').ZodObject<T>;
 }
 export declare const z: {
   string(): ZodTypeAny;
