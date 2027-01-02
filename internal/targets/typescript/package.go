@@ -103,10 +103,15 @@ func renderPackageJSON(opts target.TargetOptions, hasActions, hasRoutes, hasType
 		"typescript": opts.OptionString("typescript_version", "^5.7.0"),
 	}
 
+	registry := opts.Publish.Registry
+	if len(opts.Publish.Registries) > 1 {
+		registry = ""
+	}
+
 	var pubCfg *packageJSONPublishConfig
-	if opts.Publish.Registry != "" || opts.Publish.Access != "" || opts.Publish.Tag != "" {
+	if registry != "" || opts.Publish.Access != "" || opts.Publish.Tag != "" {
 		pubCfg = &packageJSONPublishConfig{
-			Registry: opts.Publish.Registry,
+			Registry: registry,
 			Access:   opts.Publish.Access,
 			Tag:      opts.Publish.Tag,
 		}

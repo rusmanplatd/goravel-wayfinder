@@ -609,6 +609,39 @@ func applyPublishConfigMap(dst *contracts.PublishConfig, m map[string]any) {
 			if v, ok := rawVal.([]string); ok && len(v) > 0 {
 				dst.ExtraArgs = append([]string(nil), v...)
 			}
+		case "registries":
+			switch regs := rawVal.(type) {
+			case map[string]any:
+				if dst.Registries == nil {
+					dst.Registries = make(map[string]contracts.PublishConfig, len(regs))
+				}
+				for rawName, rawEntry := range regs {
+					name := strings.TrimSpace(rawName)
+					if name == "" {
+						continue
+					}
+					if em, ok := rawEntry.(map[string]any); ok {
+						entry := dst.Registries[name]
+						applyPublishConfigMap(&entry, em)
+						entry.Registries = nil
+						dst.Registries[name] = entry
+					}
+				}
+			case map[string]map[string]any:
+				if dst.Registries == nil {
+					dst.Registries = make(map[string]contracts.PublishConfig, len(regs))
+				}
+				for rawName, em := range regs {
+					name := strings.TrimSpace(rawName)
+					if name == "" {
+						continue
+					}
+					entry := dst.Registries[name]
+					applyPublishConfigMap(&entry, em)
+					entry.Registries = nil
+					dst.Registries[name] = entry
+				}
+			}
 		}
 	}
 }
@@ -649,6 +682,21 @@ func mergePublishConfig(dst *contracts.PublishConfig, src contracts.PublishConfi
 	}
 	if len(src.ExtraArgs) > 0 {
 		dst.ExtraArgs = append([]string(nil), src.ExtraArgs...)
+	}
+	if len(src.Registries) > 0 {
+		if dst.Registries == nil {
+			dst.Registries = make(map[string]contracts.PublishConfig, len(src.Registries))
+		}
+		for rawName, regCfg := range src.Registries {
+			name := strings.TrimSpace(rawName)
+			if name == "" {
+				continue
+			}
+			existing := dst.Registries[name]
+			mergePublishConfig(&existing, regCfg)
+			existing.Registries = nil
+			dst.Registries[name] = existing
+		}
 	}
 }
 
@@ -709,6 +757,101 @@ func applyTargetGenerateOptions(t *target.TargetOptions, ov contracts.TargetGene
 	}
 }
 
+type resolvedPublishRegistry struct {
+	Name   string
+	Config contracts.PublishConfig
+}
+
+func inheritPublishConfig(parent, child contracts.PublishConfig, opts contracts.PublishOptions) contracts.PublishConfig {
+	base := parent
+	base.Registries = nil
+	if len(parent.ExtraArgs) > 0 {
+		base.ExtraArgs = append([]string(nil), parent.ExtraArgs...)
+	}
+	mergePublishConfig(&base, child)
+	base.Registries = nil
+	if opts.Tag != "" {
+		base.Tag = opts.Tag
+	}
+	if opts.Access != "" {
+		base.Access = opts.Access
+	}
+	return base
+}
+
+func resolvePublishRegistries(pubCfg contracts.PublishConfig, opts contracts.PublishOptions) ([]resolvedPublishRegistry, error) {
+	hasNamed := len(opts.Registries) > 0
+	hasAdHoc := strings.TrimSpace(opts.Registry) != ""
+	if hasNamed && hasAdHoc {
+		return nil, fmt.Errorf("wayfinder: --registries and --registry cannot be used together")
+	}
+
+	if hasAdHoc {
+		cfg := inheritPublishConfig(pubCfg, contracts.PublishConfig{Registry: strings.TrimSpace(opts.Registry)}, opts)
+		return []resolvedPublishRegistry{{Name: "", Config: cfg}}, nil
+	}
+
+	if hasNamed {
+		available := make([]string, 0, len(pubCfg.Registries))
+		for k := range pubCfg.Registries {
+			available = append(available, k)
+		}
+		sort.Strings(available)
+
+		seen := make(map[string]bool, len(opts.Registries))
+		out := make([]resolvedPublishRegistry, 0, len(opts.Registries))
+		for _, rawName := range opts.Registries {
+			name := strings.TrimSpace(rawName)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			entry, ok := pubCfg.Registries[name]
+			if !ok {
+				if len(available) == 0 {
+					return nil, fmt.Errorf("wayfinder: unknown registry %q (no named registries configured under publish.registries)", name)
+				}
+				return nil, fmt.Errorf("wayfinder: unknown registry %q (configured registries: %s)", name, strings.Join(available, ", "))
+			}
+			out = append(out, resolvedPublishRegistry{
+				Name:   name,
+				Config: inheritPublishConfig(pubCfg, entry, opts),
+			})
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+
+	if len(pubCfg.Registries) > 0 {
+		names := make([]string, 0, len(pubCfg.Registries))
+		for k := range pubCfg.Registries {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		out := make([]resolvedPublishRegistry, 0, len(names))
+		for _, name := range names {
+			out = append(out, resolvedPublishRegistry{
+				Name:   name,
+				Config: inheritPublishConfig(pubCfg, pubCfg.Registries[name], opts),
+			})
+		}
+		return out, nil
+	}
+
+	return []resolvedPublishRegistry{{
+		Name:   "",
+		Config: inheritPublishConfig(pubCfg, contracts.PublishConfig{}, opts),
+	}}, nil
+}
+
+func registryDisplayTarget(cfg contracts.PublishConfig) string {
+	if r := strings.TrimSpace(cfg.Registry); r != "" {
+		return r
+	}
+	return strings.TrimSpace(cfg.Repository)
+}
+
 // Publish builds and publishes generated target packages to configured registries.
 func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.PublishResult, error) {
 	var merged contracts.PublishOptions
@@ -721,6 +864,9 @@ func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.Publis
 		}
 		if opt.Registry != "" {
 			merged.Registry = opt.Registry
+		}
+		if len(opt.Registries) > 0 {
+			merged.Registries = opt.Registries
 		}
 		if opt.Tag != "" {
 			merged.Tag = opt.Tag
@@ -747,6 +893,10 @@ func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.Publis
 		}
 	}
 
+	if len(merged.Registries) > 0 && strings.TrimSpace(merged.Registry) != "" {
+		return nil, fmt.Errorf("wayfinder: --registries and --registry cannot be used together")
+	}
+
 	genOpts := contracts.GenerateOptions{
 		Targets:        merged.Targets,
 		PackageVersion: merged.Version,
@@ -771,22 +921,17 @@ func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.Publis
 
 	ctx := context.Background()
 	results := make(map[string]*contracts.PublishTargetResult, len(resolved.Targets))
+	var aggErrors []string
 
 	for _, t := range resolved.Targets {
-		pubCfg := t.Publish
-		if merged.Registry != "" {
-			pubCfg.Registry = merged.Registry
-		}
-		if merged.Tag != "" {
-			pubCfg.Tag = merged.Tag
-		}
-		if merged.Access != "" {
-			pubCfg.Access = merged.Access
-		}
-
 		pub, err := publisher.ForTarget(t.Target)
 		if err != nil {
 			return nil, err
+		}
+
+		entries, err := resolvePublishRegistries(t.Publish, merged)
+		if err != nil {
+			return nil, fmt.Errorf("wayfinder: publish [%s] failed: %w", t.Target, err)
 		}
 
 		version := t.PackageVersion
@@ -798,26 +943,133 @@ func (w *Wayfinder) Publish(opts ...contracts.PublishOptions) (*contracts.Publis
 			pkgName = t.OptionString("module_path", "")
 		}
 
-		tr, err := pub.Publish(ctx, publisher.TargetPublishInput{
-			Target:       t.Target,
-			OutputPath:   t.Path,
-			PackageName:  pkgName,
-			Version:      version,
-			StampVersion: merged.Version != "" && !merged.GenerateFirst,
-			DryRun:       merged.DryRun,
-			SkipBuild:    merged.SkipBuild,
-			Publish:      pubCfg,
-		}, runner)
-		if err != nil {
-			return nil, fmt.Errorf("wayfinder: publish [%s] failed: %w", t.Target, err)
+		// Pre-flight validate all selected registries before building or uploading.
+		for _, entry := range entries {
+			in := publisher.TargetPublishInput{
+				Target:       t.Target,
+				OutputPath:   t.Path,
+				PackageName:  pkgName,
+				Version:      version,
+				StampVersion: merged.Version != "" && !merged.GenerateFirst,
+				DryRun:       merged.DryRun,
+				SkipBuild:    merged.SkipBuild,
+				Publish:      entry.Config,
+			}
+			if err := pub.Validate(in, runner); err != nil {
+				if entry.Name != "" {
+					return nil, fmt.Errorf("wayfinder: publish [%s:%s] validation failed: %w", t.Target, entry.Name, err)
+				}
+				return nil, fmt.Errorf("wayfinder: publish [%s] failed: %w", t.Target, err)
+			}
 		}
-		results[t.Target] = tr
+
+		if len(entries) == 1 {
+			entry := entries[0]
+			tr, err := pub.Publish(ctx, publisher.TargetPublishInput{
+				Target:       t.Target,
+				OutputPath:   t.Path,
+				PackageName:  pkgName,
+				Version:      version,
+				StampVersion: merged.Version != "" && !merged.GenerateFirst,
+				DryRun:       merged.DryRun,
+				SkipBuild:    merged.SkipBuild,
+				Publish:      entry.Config,
+			}, runner)
+			if err != nil {
+				if entry.Name != "" {
+					return nil, fmt.Errorf("wayfinder: publish [%s:%s] failed: %w", t.Target, entry.Name, err)
+				}
+				return nil, fmt.Errorf("wayfinder: publish [%s] failed: %w", t.Target, err)
+			}
+			tr.Registries = []*contracts.PublishRegistryResult{{
+				Name:     entry.Name,
+				Registry: tr.Registry,
+				DryRun:   tr.DryRun,
+				Warnings: tr.Warnings,
+				Logs:     tr.Logs,
+			}}
+			results[t.Target] = tr
+			continue
+		}
+
+		// Multi-registry: build and stamp once (entry 0), then publish to remaining registries with continue-on-error.
+		agg := &contracts.PublishTargetResult{
+			Target:      t.Target,
+			PackageName: pkgName,
+			Version:     version,
+			OutputPath:  t.Path,
+			DryRun:      merged.DryRun,
+			Registries:  make([]*contracts.PublishRegistryResult, 0, len(entries)),
+		}
+		var registryLabels []string
+		var allLogs []string
+		var targetErrs []string
+
+		for i, entry := range entries {
+			tr, err := pub.Publish(ctx, publisher.TargetPublishInput{
+				Target:       t.Target,
+				OutputPath:   t.Path,
+				PackageName:  pkgName,
+				Version:      version,
+				StampVersion: (merged.Version != "" && !merged.GenerateFirst) && i == 0,
+				DryRun:       merged.DryRun,
+				SkipBuild:    merged.SkipBuild || i > 0,
+				Publish:      entry.Config,
+			}, runner)
+			if err != nil {
+				agg.Registries = append(agg.Registries, &contracts.PublishRegistryResult{
+					Name:     entry.Name,
+					Registry: registryDisplayTarget(entry.Config),
+					DryRun:   merged.DryRun,
+					Error:    err.Error(),
+				})
+				targetErrs = append(targetErrs, fmt.Sprintf("[%s:%s] %v", t.Target, entry.Name, err))
+				continue
+			}
+
+			if tr.PackageName != "" {
+				agg.PackageName = tr.PackageName
+			}
+			if tr.Version != "" {
+				agg.Version = tr.Version
+			}
+			if len(agg.Artifacts) == 0 && len(tr.Artifacts) > 0 {
+				agg.Artifacts = tr.Artifacts
+			}
+			if tr.Registry != "" {
+				registryLabels = append(registryLabels, tr.Registry)
+			}
+			if len(tr.Warnings) > 0 {
+				agg.Warnings = append(agg.Warnings, tr.Warnings...)
+			}
+			if strings.TrimSpace(tr.Logs) != "" {
+				allLogs = append(allLogs, tr.Logs)
+			}
+			agg.Registries = append(agg.Registries, &contracts.PublishRegistryResult{
+				Name:     entry.Name,
+				Registry: tr.Registry,
+				DryRun:   tr.DryRun,
+				Warnings: tr.Warnings,
+				Logs:     tr.Logs,
+			})
+		}
+
+		agg.Registry = strings.Join(registryLabels, ", ")
+		agg.Logs = strings.Join(allLogs, "\n")
+		results[t.Target] = agg
+		if len(targetErrs) > 0 {
+			aggErrors = append(aggErrors, targetErrs...)
+		}
 	}
 
-	return &contracts.PublishResult{
+	pubResult := &contracts.PublishResult{
 		DryRun:  merged.DryRun,
 		Targets: results,
-	}, nil
+	}
+	if len(aggErrors) > 0 {
+		return pubResult, fmt.Errorf("wayfinder: publish failed for one or more registries: %s", strings.Join(aggErrors, "; "))
+	}
+	return pubResult, nil
 }
 
 func appendUniqueFile(files []string, path string) []string {

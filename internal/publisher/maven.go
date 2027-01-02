@@ -43,14 +43,16 @@ func (p *MavenPublisher) Validate(in TargetPublishInput, runner Runner) error {
 	if _, err := p.resolveGradleBin(in.OutputPath, runner); err != nil {
 		return err
 	}
-	if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
-		return err
-	}
-	if _, err := ResolveEnvVar(in.Publish.UsernameEnv); err != nil {
-		return err
-	}
-	if _, err := ResolveEnvVar(in.Publish.PasswordEnv); err != nil {
-		return err
+	if !in.DryRun {
+		if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
+			return err
+		}
+		if _, err := ResolveEnvVar(in.Publish.UsernameEnv); err != nil {
+			return err
+		}
+		if _, err := ResolveEnvVar(in.Publish.PasswordEnv); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -81,6 +83,34 @@ func (p *MavenPublisher) Publish(ctx context.Context, in TargetPublishInput, run
 	var env []string
 	if strings.TrimSpace(in.Publish.Registry) != "" {
 		env = append(env, "WAYFINDER_MAVEN_REGISTRY="+strings.TrimSpace(in.Publish.Registry))
+	}
+
+	resolveCred := func(envName string) (string, error) {
+		if in.DryRun {
+			if name := strings.TrimSpace(envName); name != "" {
+				return strings.TrimSpace(os.Getenv(name)), nil
+			}
+			return "", nil
+		}
+		return ResolveEnvVar(envName)
+	}
+	username, err := resolveCred(in.Publish.UsernameEnv)
+	if err != nil {
+		return nil, err
+	}
+	passEnv := strings.TrimSpace(in.Publish.PasswordEnv)
+	if passEnv == "" {
+		passEnv = strings.TrimSpace(in.Publish.TokenEnv)
+	}
+	password, err := resolveCred(passEnv)
+	if err != nil {
+		return nil, err
+	}
+	if username != "" {
+		env = append(env, "WAYFINDER_MAVEN_USERNAME="+username)
+	}
+	if password != "" {
+		env = append(env, "WAYFINDER_MAVEN_PASSWORD="+password)
 	}
 
 	var args []string

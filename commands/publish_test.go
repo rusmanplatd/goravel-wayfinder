@@ -39,7 +39,7 @@ func TestPublishCommandHandle(t *testing.T) {
 
 	assert.Equal(t, "wayfinder:publish", cmd.Signature())
 	assert.Equal(t, "wayfinder", cmd.Extend().Category)
-	assert.Len(t, cmd.Extend().Flags, 8)
+	assert.Len(t, cmd.Extend().Flags, 9)
 
 	ctx := &mockConsoleContext{
 		stringOpts: map[string]string{
@@ -80,4 +80,58 @@ func TestPublishCommandError(t *testing.T) {
 	err := cmd.Handle(ctx)
 	require.Error(t, err)
 	assert.Contains(t, ctx.errorMsg, "Wayfinder publish failed: missing token")
+}
+
+func TestPublishCommandMultiRegistryAndPartialFailure(t *testing.T) {
+	// 1. Multi-registry success with --registries flag
+	wf := &mockWayfinder{
+		publishResult: &contracts.PublishResult{
+			Targets: map[string]*contracts.PublishTargetResult{
+				contracts.TargetTypeScript: {
+					Target:      contracts.TargetTypeScript,
+					PackageName: "@acme/client",
+					Version:     "2.0.0",
+					Registries: []*contracts.PublishRegistryResult{
+						{Name: "npm", Registry: "https://registry.npmjs.org"},
+						{Name: "github", Registry: "https://npm.pkg.github.com"},
+					},
+				},
+			},
+		},
+	}
+	cmd := NewPublish(func() (contracts.Wayfinder, error) { return wf, nil })
+	ctx := &mockConsoleContext{
+		stringOpts: map[string]string{
+			"target":     "ts",
+			"registries": "npm, github",
+		},
+	}
+	require.NoError(t, cmd.Handle(ctx))
+	assert.Equal(t, []string{"npm", "github"}, wf.gotPublishOpts.Registries)
+	assert.Contains(t, ctx.successMsg, "[ts:npm] @acme/client@2.0.0 -> https://registry.npmjs.org")
+	assert.Contains(t, ctx.successMsg, "[ts:github] @acme/client@2.0.0 -> https://npm.pkg.github.com")
+
+	// 2. Partial failure reports both failed and succeeded registries
+	wfPartial := &mockWayfinder{
+		publishResult: &contracts.PublishResult{
+			Targets: map[string]*contracts.PublishTargetResult{
+				contracts.TargetTypeScript: {
+					Target:      contracts.TargetTypeScript,
+					PackageName: "@acme/client",
+					Version:     "2.0.0",
+					Registries: []*contracts.PublishRegistryResult{
+						{Name: "github", Registry: "https://npm.pkg.github.com", Error: "503 unavailable"},
+						{Name: "npm", Registry: "https://registry.npmjs.org"},
+					},
+				},
+			},
+		},
+		publishErr: errors.New("publish failed for one or more registries"),
+	}
+	cmdPartial := NewPublish(func() (contracts.Wayfinder, error) { return wfPartial, nil })
+	ctxPartial := &mockConsoleContext{}
+	err := cmdPartial.Handle(ctxPartial)
+	require.Error(t, err)
+	assert.Contains(t, ctxPartial.errorMsg, "[ts:github] FAILED (503 unavailable)")
+	assert.Contains(t, ctxPartial.errorMsg, "[ts:npm] @acme/client@2.0.0 -> https://registry.npmjs.org")
 }

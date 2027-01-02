@@ -241,8 +241,10 @@ func renderDartPubspec(target target.TargetOptions, pkgName string) string {
 	if homepage := strings.TrimSpace(target.PackageHomepage); homepage != "" {
 		b.WriteString(fmt.Sprintf("homepage: %s\n", homepage))
 	}
-	if reg := strings.TrimSpace(target.Publish.Registry); reg != "" {
-		b.WriteString(fmt.Sprintf("publish_to: %s\n", reg))
+	if len(target.Publish.Registries) <= 1 {
+		if reg := strings.TrimSpace(target.Publish.Registry); reg != "" {
+			b.WriteString(fmt.Sprintf("publish_to: %s\n", reg))
+		}
 	}
 	b.WriteString(fmt.Sprintf(`
 environment:

@@ -324,9 +324,17 @@ Configure shared metadata and per-target `publish` settings in `config/wayfinder
         "path":         "resources/wayfinder/ts",
         "package_name": "@acme/api-client",
         "publish": map[string]any{
-            "registry":  "https://npm.pkg.github.com", // or Verdaccio / npmjs
-            "access":    "restricted",
-            "token_env": "NPM_TOKEN",
+            "access": "public", // shared default inherited by named registries
+            "registries": map[string]any{
+                "npm": map[string]any{
+                    "registry":  "https://registry.npmjs.org",
+                    "token_env": "NPM_TOKEN",
+                },
+                "github": map[string]any{
+                    "registry":  "https://npm.pkg.github.com",
+                    "token_env": "GITHUB_TOKEN",
+                },
+            },
         },
     },
     "python": map[string]any{
@@ -360,11 +368,17 @@ Configure shared metadata and per-target `publish` settings in `config/wayfinder
 Run `artisan wayfinder:publish` to validate, build, dry-run, or publish one or more targets:
 
 ```bash
-# Dry-run build & verification without uploading
+# Dry-run build & verification without uploading (credentials are not required in --dry-run)
 go run . artisan wayfinder:publish --target=ts,python,kotlin,go --dry-run
 
-# Regenerate with a new version and publish to a custom registry
+# Regenerate with a new version, build once, and publish to all configured registries for ts
 go run . artisan wayfinder:publish --target=ts --generate --version=1.2.0 --tag=latest
+
+# Publish only to specific named registries in explicit order
+go run . artisan wayfinder:publish --target=ts --registries=npm,github --version=1.2.0
+
+# Override with a one-off ad-hoc registry URL (cannot be combined with --registries)
+go run . artisan wayfinder:publish --target=ts --registry=https://verdaccio.internal --version=1.2.0
 
 # Stamp a new version into existing generated manifests and publish
 go run . artisan wayfinder:publish --target=python,dart --version=1.2.1

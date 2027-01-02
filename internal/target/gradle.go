@@ -83,21 +83,23 @@ publishing {
                 name = "custom"
                 url = uri(registryUrl)`)
 
-	if userEnv != "" || passEnv != "" {
-		uExpr := `System.getenv("MAVEN_USERNAME")`
-		if userEnv != "" {
-			uExpr = fmt.Sprintf(`System.getenv(%q)`, userEnv)
-		}
-		pExpr := `System.getenv("MAVEN_PASSWORD")`
-		if passEnv != "" {
-			pExpr = fmt.Sprintf(`System.getenv(%q)`, passEnv)
-		}
-		b.WriteString(fmt.Sprintf(`
-                credentials {
-                    username = %s ?: ""
-                    password = %s ?: ""
-                }`, uExpr, pExpr))
+	uExpr := `System.getenv("WAYFINDER_MAVEN_USERNAME") ?: System.getenv("MAVEN_USERNAME")`
+	if userEnv != "" {
+		uExpr = fmt.Sprintf(`System.getenv("WAYFINDER_MAVEN_USERNAME") ?: System.getenv(%q)`, userEnv)
 	}
+	pExpr := `System.getenv("WAYFINDER_MAVEN_PASSWORD") ?: System.getenv("MAVEN_PASSWORD")`
+	if passEnv != "" {
+		pExpr = fmt.Sprintf(`System.getenv("WAYFINDER_MAVEN_PASSWORD") ?: System.getenv(%q)`, passEnv)
+	}
+	b.WriteString(fmt.Sprintf(`
+                val mavenUser = %s ?: ""
+                val mavenPass = %s ?: ""
+                if (mavenUser.isNotBlank() || mavenPass.isNotBlank()) {
+                    credentials {
+                        username = mavenUser
+                        password = mavenPass
+                    }
+                }`, uExpr, pExpr))
 
 	b.WriteString(`
             }

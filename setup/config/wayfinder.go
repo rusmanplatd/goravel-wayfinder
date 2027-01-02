@@ -73,9 +73,17 @@ func init() {
 		// 		"package_version":     "0.1.0",
 		// 		"package_description": "Auto-generated Goravel Wayfinder TypeScript client.",
 		// 		"publish": map[string]any{
-		// 			"registry":  "https://npm.pkg.github.com",
-		// 			"access":    "restricted",
-		// 			"token_env": "NPM_TOKEN",
+		// 			"access": "public", // shared default inherited by all entries below
+		// 			"registries": map[string]any{
+		// 				"npm": map[string]any{
+		// 					"registry":  "https://registry.npmjs.org",
+		// 					"token_env": "NPM_TOKEN",
+		// 				},
+		// 				"github": map[string]any{
+		// 					"registry":  "https://npm.pkg.github.com",
+		// 					"token_env": "GITHUB_TOKEN",
+		// 				},
+		// 			},
 		// 		},
 		// 	},
 		// 	"dart": map[string]any{

@@ -37,8 +37,10 @@ func (p *GitPublisher) Validate(in TargetPublishInput, runner Runner) error {
 	if err := EnsureManifestExists(in.OutputPath, p.manifestName(in.Target)); err != nil {
 		return err
 	}
-	if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
-		return err
+	if !in.DryRun {
+		if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
+			return err
+		}
 	}
 	if p.isSwiftRegistryMode(in) {
 		if _, err := runner.LookPath("swift"); err != nil {

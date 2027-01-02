@@ -27,8 +27,10 @@ func (p *PubPublisher) Validate(in TargetPublishInput, runner Runner) error {
 	if _, err := runner.LookPath("dart"); err != nil {
 		return fmt.Errorf("wayfinder: dart CLI not found on PATH: %w", err)
 	}
-	if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
-		return err
+	if !in.DryRun {
+		if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -45,8 +47,14 @@ func (p *PubPublisher) Publish(ctx context.Context, in TargetPublishInput, runne
 
 	pubspecPath := filepath.Join(in.OutputPath, "pubspec.yaml")
 	if strings.TrimSpace(in.Publish.Registry) != "" {
+		origPubspec, origErr := os.ReadFile(pubspecPath)
 		if err := ensureDartPublishTo(pubspecPath, in.Publish.Registry); err != nil {
 			return nil, err
+		}
+		if origErr == nil {
+			defer func() {
+				_ = os.WriteFile(pubspecPath, origPubspec, 0o644)
+			}()
 		}
 	}
 
@@ -68,9 +76,17 @@ func (p *PubPublisher) Publish(ctx context.Context, in TargetPublishInput, runne
 	var logs []string
 	var env []string
 
-	token, err := ResolveEnvVar(in.Publish.TokenEnv)
-	if err != nil {
-		return nil, err
+	var token string
+	if in.DryRun {
+		if envName := strings.TrimSpace(in.Publish.TokenEnv); envName != "" {
+			token = strings.TrimSpace(os.Getenv(envName))
+		}
+	} else {
+		var err error
+		token, err = ResolveEnvVar(in.Publish.TokenEnv)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if token != "" && registry != "" {
 		env = append(env, in.Publish.TokenEnv+"="+token)

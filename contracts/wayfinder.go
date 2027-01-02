@@ -29,6 +29,7 @@ type PublishConfig struct {
 	PasswordEnv string
 	Scope       string
 	ExtraArgs   []string
+	Registries  map[string]PublishConfig
 }
 
 // TargetGenerateOptions configures overrides for a single generation target
@@ -85,12 +86,23 @@ type PublishOptions struct {
 	Targets       []string
 	Version       string
 	Registry      string
+	Registries    []string
 	Tag           string
 	Access        string
 	DryRun        bool
 	GenerateFirst bool
 	SkipBuild     bool
 	TargetOptions map[string]TargetGenerateOptions
+}
+
+// PublishRegistryResult summarizes the publish outcome for one registry of a target.
+type PublishRegistryResult struct {
+	Name     string
+	Registry string
+	DryRun   bool
+	Warnings []string
+	Logs     string
+	Error    string
 }
 
 // PublishTargetResult summarizes the publish outcome for a single target.
@@ -104,6 +116,7 @@ type PublishTargetResult struct {
 	Artifacts   []string
 	Warnings    []string
 	Logs        string
+	Registries  []*PublishRegistryResult
 }
 
 // PublishResult summarizes the outcome of a Wayfinder.Publish run.

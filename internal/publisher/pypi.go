@@ -69,14 +69,16 @@ func (p *PyPIPublisher) Validate(in TargetPublishInput, runner Runner) error {
 	if _, err := p.resolveTool(in, runner); err != nil {
 		return err
 	}
-	if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
-		return err
-	}
-	if _, err := ResolveEnvVar(in.Publish.UsernameEnv); err != nil {
-		return err
-	}
-	if _, err := ResolveEnvVar(in.Publish.PasswordEnv); err != nil {
-		return err
+	if !in.DryRun {
+		if _, err := ResolveEnvVar(in.Publish.TokenEnv); err != nil {
+			return err
+		}
+		if _, err := ResolveEnvVar(in.Publish.UsernameEnv); err != nil {
+			return err
+		}
+		if _, err := ResolveEnvVar(in.Publish.PasswordEnv); err != nil {
+			return err
+		}
 	}
 	return nil
 }
